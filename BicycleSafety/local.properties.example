@@ -1,0 +1,10 @@
+# Android Studio가 각 PC의 SDK 경로를 local.properties에 만듭니다.
+# 기존 sdk.dir은 지우지 마세요. 아래 설정만 추가합니다.
+# 이 파일은 예시이며 실제 키를 여기에 저장하거나 GitHub에 올리지 마세요.
+KAKAO_NATIVE_APP_KEY=PASTE_NATIVE_APP_KEY_HERE
+KAKAO_REST_API_KEY=PASTE_REST_API_KEY_HERE
+# 팀 서버(MainServer) 주소: 카카오 로그인 서버 검증, 사고 데이터(/api/hazards), 마이페이지 API에 사용
+# PC와 휴대폰을 같은 와이파이에 두고 PC의 IP를 입력 (cmd > ipconfig > IPv4). 디버그 빌드에서만 http 허용
+# TEAM_API_BASE_URL=http://192.168.0.10:8088
+# (선택) 사고 데이터만 다른 주소에서 받을 때
+# TEAM_HAZARD_API_URL=https://example.org/api/hazards

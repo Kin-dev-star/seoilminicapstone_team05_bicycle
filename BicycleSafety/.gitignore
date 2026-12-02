@@ -1,11 +1,7 @@
-# Android Studio / Gradle
-.gradle/
-.idea/
-build/
-app/build/
-local.properties
+/.gradle/
+/.idea/
+/local.properties
+/build/
+/app/build/
 *.iml
-.DS_Store
-captures/
-.externalNativeBuild/
-.cxx/
+*.hprof

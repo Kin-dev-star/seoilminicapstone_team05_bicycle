@@ -1,0 +1,28 @@
+# 키·비밀번호 (절대 올리지 않기)
+local.properties
+server.properties
+*.jks
+*.keystore
+
+# Android Studio / Gradle
+.gradle/
+.idea/
+.kotlin/
+build/
+*.iml
+*.hprof
+*.apk
+*.aab
+
+# Eclipse
+.metadata/
+bin/
+out/
+sources.txt
+
+# 압축 파일은 올리지 말고 폴더째 커밋하기
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db

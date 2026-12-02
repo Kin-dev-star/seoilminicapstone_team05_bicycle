@@ -1,0 +1,8 @@
+# 이 파일을 복사해서 같은 폴더(MainServer)에 server.properties 로 저장하고 값을 채우세요.
+# server.properties 는 GitHub·카톡에 올리지 마세요 (.gitignore 에 포함).
+server.port=8088
+db.url=jdbc:mysql://localhost:3306/NKK_DATABASE
+db.user=root
+db.password=root
+# 카카오 디벨로퍼스 > 내 애플리케이션 > BicycleSafety > 앱 정보의 '앱 ID'(숫자)
+kakao.appId=
