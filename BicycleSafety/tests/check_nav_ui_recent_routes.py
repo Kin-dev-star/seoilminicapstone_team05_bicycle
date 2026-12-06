@@ -22,7 +22,8 @@ checks = {
     '줌 레벨별 화살표 이미지 7개': all((res / (n + '.png')).exists() for n in arrow_files),
     '화살표·위치점 줌 레벨 스타일': 'navArrowStyles()' in activity and 'locationDotStyles()' in activity
         and '.setZoomLevel(MARKER_ZOOM_LEVELS[i])' in activity
-        and all(f'R.drawable.{n}' in activity for n in arrow_files),
+        # 12/02: 화살표 이미지 목록은 색상 설정과 함께 NavArrowColors.java로 이동
+        and all(f'R.drawable.{n}' in (java / 'NavArrowColors.java').read_text(encoding='utf-8') for n in arrow_files),
     '줌 레벨 오름차순': 'MARKER_ZOOM_LEVELS = {0, 12, 13, 14, 15, 16, 17, 18}' in activity,
     '안내 시작 즉시 확대': 'moveCameraToPoint(startView.getLatitude(), startView.getLongitude(), NAV_ZOOM)' in activity,
     '미리보기 카드 높이 기준 전체 경로 맞춤': 'public void onRoutePreviewLayout(int panelHeightPx)' in activity

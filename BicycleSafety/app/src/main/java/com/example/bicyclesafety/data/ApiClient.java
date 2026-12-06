@@ -45,6 +45,7 @@ public final class ApiClient {
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(12000);
             conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("ngrok-skip-browser-warning", "1"); // ngrok 무료 주소의 경고 페이지 건너뛰기 (다른 서버에는 영향 없음)
             if (sessionToken != null && !sessionToken.isEmpty()) {
                 conn.setRequestProperty("Authorization", "Bearer " + sessionToken);
             }

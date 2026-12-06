@@ -154,6 +154,8 @@ data class NavUiState(
 object BikeUiBridge {
     private var activeRiskPoint by mutableStateOf<RiskPoint?>(null)
     private var safetyRequired by mutableStateOf(false)
+    /** 카카오맵 첫 준비(또는 실패)가 끝났는지. 로딩 화면은 이 값을 기다렸다가 걷힘 */
+    private var mapLoaded by mutableStateOf(false)
     private var routeUiState by mutableStateOf(RouteUiState())
     private var proximityWarning by mutableStateOf<String?>(null)
     private var navUiState by mutableStateOf(NavUiState())
@@ -310,6 +312,7 @@ object BikeUiBridge {
     @JvmStatic
     fun attach(activity: MainActivity, composeView: ComposeView, requireSafety: Boolean) {
         safetyRequired = requireSafety
+        mapLoaded = false
         activeRiskPoint = null
         routeCleared()
         placeSearchUi = PlaceSearchUiState()
@@ -357,6 +360,7 @@ object BikeUiBridge {
                     account = accountUi,
                     onKakaoLogin = { activity.onKakaoLoginRequested() },
                     onKakaoLogout = { activity.onKakaoLogoutRequested() },
+                    mapReady = mapLoaded,
                 )
             val focus = mapFocusRequest
             LaunchedEffect(focus?.id) {
@@ -383,6 +387,10 @@ object BikeUiBridge {
             } // FollowDeviceFontScale
         }
     }
+
+    /** MainActivity: 카카오맵 onMapReady / 시작 실패 시 호출 → 로딩 화면 종료 허용 */
+    @JvmStatic
+    fun mapLoadFinished() { mapLoaded = true }
 
     @JvmStatic
     fun displayRiskPoint(point: RiskPoint) { activeRiskPoint = point }

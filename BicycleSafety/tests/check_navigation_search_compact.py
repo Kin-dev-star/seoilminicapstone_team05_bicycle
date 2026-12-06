@@ -14,7 +14,7 @@ checks={
  '현재 GPS 출발지(기본값)': 'if (routeOpen && selectedOrigin == null && originFromGps) onApplyGpsOrigin()' in screen,
  '경로시트 간소화': '목적지를 검색하세요' in screen and '"✓ 내 위치"' in screen and 'OptionChip(' in screen and 'SectionTitle("경로 옵션")' not in screen,
  '세 경로 비교 유지': 'onAnalyzeRoute(start.ifBlank { "현재 위치" }, dest, 2' in screen and 'onSelectRoute' in nav,
- '집·회사 즐겨찾기 UI 유지': 'FavoriteTile(Icons.Filled.Home, "집")' in screen and 'FavoriteTile(Icons.Filled.Place, "회사")' in screen,
+ '집·회사 즐겨찾기 UI 유지': 'FavoriteTiles(onPick = { place -> onPlaceSelected(1, place) })' in screen,
  '빠른 위치 초기 요청': 'getLastKnownLocation' in activity and 'getCurrentLocation' in activity,
  'GPS 도착 오판 보호 유지': 'navigationGpsGuard.confirmArrival(' in activity,
  '위험지역 접근 게이트 유지': 'riskWarningGate.update(' in activity,

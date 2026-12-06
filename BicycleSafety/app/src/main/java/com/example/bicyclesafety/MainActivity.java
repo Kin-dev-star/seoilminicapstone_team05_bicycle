@@ -78,6 +78,7 @@ import com.kakao.vectormap.label.LabelOptions;
 import com.kakao.vectormap.label.LabelStyle;
 import com.kakao.vectormap.label.LabelTextBuilder;
 import com.kakao.vectormap.shape.DotPoints;
+import com.kakao.vectormap.shape.MapPoints;
 import com.kakao.vectormap.shape.PolygonOptions;
 import com.kakao.vectormap.shape.PolygonStyles;
 import com.kakao.vectormap.shape.PolygonStylesSet;
@@ -93,16 +94,15 @@ public class MainActivity extends AppCompatActivity {
     /** 최대 확대·축소 시 지도 튕김 방지를 위한 카메라 줌 범위 (카카오맵 레벨) */
     private static final int MIN_CAMERA_LEVEL = 10;
     private static final int MAX_CAMERA_LEVEL = 18;
+    /** 경로선 굵기·테두리 (지도 기본 선과 구분되게 굵고 진한 테두리) */
+    private static final float ROUTE_LINE_WIDTH = 14f;
+    private static final float ROUTE_LINE_STROKE_WIDTH = 3f;
     /**
      * 내 위치 표시가 지도 확대·축소에 맞춰 커지고 작아지도록 줌 레벨별 크기를 나눕니다.
      * 카카오 LabelStyle은 낮은 줌 레벨부터 순서대로 넣어야 합니다.
      */
     private static final int[] MARKER_ZOOM_LEVELS = {0, 12, 13, 14, 15, 16, 17, 18};
-    private static final int[] NAV_ARROW_ICONS = {
-            R.drawable.ic_nav_self_arrow_z10, R.drawable.ic_nav_self_arrow_z12,
-            R.drawable.ic_nav_self_arrow_z13, R.drawable.ic_nav_self_arrow_z14,
-            R.drawable.ic_nav_self_arrow_z15, R.drawable.ic_nav_self_arrow_z16,
-            R.drawable.ic_nav_self_arrow_z17, R.drawable.ic_nav_self_arrow};
+    // 안내 중 화살표 이미지는 설정에서 고른 색(NavArrowColors)을 씀. 기본 파랑 = R.drawable.ic_nav_self_arrow_*
     private static final int[] LOCATION_DOT_SIZES = {22, 26, 30, 34, 38, 42, 46, 50};
     private MapView mapView;
     private boolean isMapStarted = false;
@@ -203,6 +203,13 @@ public class MainActivity extends AppCompatActivity {
     private static final int ZONE_RING_ALPHA = 20;      // 원 하나의 투명도 (0~255)
     private static final int ZONE_EDGE_ALPHA = 110;     // 150m 경계선 투명도
     private static final int MAX_WARNING_ZONES = 40;    // 지도 부하를 줄이려고 가까운 지점만 표시
+    /** 줌 레벨이 이 값 이하로 축소되면 경고 원은 숨기고 빨간 점 마커만 보여 줍니다. */
+    private static final int HIDE_ZONES_AT_OR_BELOW_ZOOM = 13;
+    /** 현재 카메라 줌 레벨 (지도 시작 줌 15와 맞춤) */
+    private int currentZoomLevel = 15;
+    /** 마지막으로 경고 원을 그릴 대상이었던 지점들 — 다시 확대했을 때 원을 복원하는 데 사용 */
+    private final List<RiskPoint> lastZoneTargets = new ArrayList<>();
+    private boolean zonesVisible = false;
     private int routeRequestRevision = 0;
     private boolean routeRequestInProgress = false;
 
@@ -261,25 +268,29 @@ public class MainActivity extends AppCompatActivity {
                         && languageResult != TextToSpeech.LANG_NOT_SUPPORTED;
             }
         });
-        // MapView는 안전 팝업을 확인하고 화면에 붙은 후에만 시작합니다.
+        // MapView는 로딩 화면 뒤에서 화면에 붙자마자 시작합니다 (안전 안내 확인을 기다리지 않음).
     }
 
     /** Called by AndroidView once the new screen is ready to host the real map. */
     public View acquireMapView() {
         if (mapView == null) {
-            Log.i(STARTUP_TAG, "3. MapView 생성");
+            Log.i(STARTUP_TAG, "3. MapView 생성 (로딩 화면 뒤)");
             mapView = new MapView(this);
             // start() after AndroidView attaches the MapView; avoids early-start races.
-            mapView.post(this::startMapAfterSafety);
+            mapView.post(this::startMap);
         }
         return mapView;
     }
 
-    /** The Compose-designed safety dialog calls these; map gate is unchanged. */
+    /**
+     * The Compose-designed safety dialog calls these.
+     * 2026-12-02: 지도는 로딩 화면 동안 미리 불러오고, 안전 안내는 지도 사용(조작·GPS)만 막습니다.
+     * 안내 팝업이 화면 전체를 막고 있으므로 확인 전에는 지도를 만질 수 없습니다.
+     */
     public void onSafetyConfirmed() {
         Log.i(STARTUP_TAG, "4. 안전 안내 확인");
         isSafetyConfirmed = true;
-        startMapAfterSafety();
+        startMap(); // 이미 시작됐으면 아무 일도 하지 않음
         // 갤럭시 실제 GPS 자동 요청: 수동 호천관 위치는 사용하지 않음
         onCurrentLocationRequested();
     }
@@ -288,10 +299,11 @@ public class MainActivity extends AppCompatActivity {
         finish();
     }
 
-    private void startMapAfterSafety() {
-        if (!isSafetyConfirmed || mapView == null || isMapStarted) return;
+    private void startMap() {
+        if (mapView == null || isMapStarted) return;
         if (BuildConfig.KAKAO_NATIVE_APP_KEY.isEmpty()) {
             Toast.makeText(this, "카카오 네이티브 앱 키가 없습니다. local.properties를 확인해 주세요.", Toast.LENGTH_LONG).show();
+            BikeUiBridge.mapLoadFinished(); // 로딩 화면이 지도를 기다리며 멈춰 있지 않게
             return;
         }
         isMapStarted = true;
@@ -313,6 +325,7 @@ public class MainActivity extends AppCompatActivity {
                 Log.e(STARTUP_TAG, "5-오류. 카카오맵 시작 실패: " + error);
                 runOnUiThread(() -> {
                     isMapStarted = false;
+                    BikeUiBridge.mapLoadFinished(); // 실패해도 로딩 화면은 넘어감
                     Toast.makeText(MainActivity.this,
                             "카카오맵을 불러오지 못했습니다. 인증과 네트워크를 확인하세요.",
                             Toast.LENGTH_LONG).show();
@@ -345,6 +358,10 @@ public class MainActivity extends AppCompatActivity {
                     }
                 });
 
+                // 많이 축소하면 경고 원을 숨기고 빨간 점만 보이게, 다시 확대하면 원을 복원
+                kakaoMap.setOnCameraMoveEndListener((map, cameraPosition, gestureType) ->
+                        runOnUiThread(() -> updateZoneVisibility(cameraPosition.getZoomLevel())));
+
                 kakaoMap.setOnLabelClickListener((map, layer, label) -> {
                     Object tag = label.getTag();
                     if (tag instanceof RiskPoint) {
@@ -354,6 +371,8 @@ public class MainActivity extends AppCompatActivity {
                     }
                     return false;
                 });
+                // 첫 화면이 그려질 시간을 조금 준 뒤 로딩 화면을 걷어 냄 (빈 지도 깜빡임 방지)
+                if (mapView != null) mapView.postDelayed(BikeUiBridge::mapLoadFinished, 300);
             }
 
             @Override
@@ -459,12 +478,19 @@ public class MainActivity extends AppCompatActivity {
                         distanceMeters(centerLat, centerLng, p.latitude, p.longitude)));
             }
             int shown = 0;
+            List<RiskPoint> zoneTargets = new ArrayList<>();
             for (RiskPoint point : targets) {
                 if (shown >= 80) break;
-                if (shown < MAX_WARNING_ZONES) addWarningZone(activeMap, point);
+                if (shown < MAX_WARNING_ZONES) zoneTargets.add(point);
                 addRiskMarker(activeMap, point);
                 shown++;
             }
+            // 겹치는 원은 하나로 합쳐서 그림 (도형 레이어라 마커 아래에 깔림)
+            // 많이 축소된 상태면 원은 그리지 않고 대상만 기억해 둠 → 확대하면 updateZoneVisibility()가 그림
+            lastZoneTargets.clear();
+            lastZoneTargets.addAll(zoneTargets);
+            zonesVisible = shouldShowZones();
+            if (zonesVisible) addMergedWarningZones(activeMap, zoneTargets);
             if (lastLocation != null) drawCurrentLocation(lastLocation);
         } catch (Exception error) {
             Log.e(TAG, "사고 마커 표시 오류", error);
@@ -529,6 +555,62 @@ public class MainActivity extends AppCompatActivity {
                                     Color.argb(ZONE_EDGE_ALPHA, 217, 58, 58)))));
         } catch (Exception error) {
             Log.w(TAG, "접근 경고 범위 표시 실패: " + point.id, error);
+        }
+    }
+
+    private boolean shouldShowZones() {
+        return currentZoomLevel > HIDE_ZONES_AT_OR_BELOW_ZOOM;
+    }
+
+    /**
+     * 지도 확대·축소가 끝날 때 호출. 줌 레벨이 기준선을 넘나들 때만 원을 지우거나 다시 그립니다.
+     * (도형 레이어에는 경고 원만 들어 있으므로 removeAll()로 원만 지워지고 빨간 점 마커는 그대로 남음)
+     */
+    private void updateZoneVisibility(int zoomLevel) {
+        currentZoomLevel = zoomLevel;
+        if (activeMap == null) return;
+        boolean show = shouldShowZones();
+        if (show == zonesVisible) return;
+        zonesVisible = show;
+        try {
+            activeMap.getShapeManager().getLayer().removeAll();
+            if (show) addMergedWarningZones(activeMap, lastZoneTargets);
+        } catch (Exception error) {
+            Log.w(TAG, "줌 변경에 따른 경고 원 표시 전환 실패", error);
+        }
+    }
+
+    /**
+     * 겹치는 경고 범위를 묶음별로 하나의 매끈한 영역(원들을 감싸는 외곽선)으로 그립니다. (12/2 김지우)
+     * 원을 지점마다 따로 그리면 반투명이 겹친 곳만 진해지고 테두리 선이 엉켜 지저분해지므로,
+     * 묶음마다 ZONE_RINGS개의 링 + 바깥 테두리 1개만 그려서 겹침 얼룩이 생기지 않게 합니다.
+     * 묶음 계산·외곽선은 WarningZoneShapes (12/2 윤현호: 묶음 지름 450m 제한, 단위 테스트).
+     * 외곽선은 실제 위경도 꼭짓점이라 MapPoints로 그립니다 (DotPoints는 기준점에서의 x·y 좌표용).
+     */
+    private void addMergedWarningZones(KakaoMap kakaoMap, List<RiskPoint> points) {
+        int n = points.size();
+        double[] lat = new double[n];
+        double[] lng = new double[n];
+        for (int i = 0; i < n; i++) { lat[i] = points.get(i).latitude; lng[i] = points.get(i).longitude; }
+        for (List<Integer> group : WarningZoneShapes.group(lat, lng)) {
+            try {
+                for (int i = ZONE_RINGS; i >= 1; i--) {
+                    double radius = WARNING_DISTANCE_METERS * i / ZONE_RINGS;
+                    List<LatLng> outline = new ArrayList<>();
+                    for (double[] v : WarningZoneShapes.outline(lat, lng, group, radius)) {
+                        outline.add(LatLng.from(v[0], v[1]));
+                    }
+                    PolygonStyles style = (i == ZONE_RINGS)
+                            // 가장 바깥 링에만 150m 경계 테두리
+                            ? PolygonStyles.from(Color.argb(ZONE_RING_ALPHA, 217, 58, 58),
+                                    3f, Color.argb(ZONE_EDGE_ALPHA, 217, 58, 58))
+                            : PolygonStyles.from(Color.argb(ZONE_RING_ALPHA, 217, 58, 58));
+                    kakaoMap.getShapeManager().getLayer().addPolygon(
+                            PolygonOptions.from(MapPoints.fromLatLng(outline), PolygonStylesSet.from(style)));
+                }
+            } catch (Exception error) {
+                Log.w(TAG, "접근 경고 범위 표시 실패 (" + group.size() + "개 묶음)", error);
+            }
         }
     }
 
@@ -751,8 +833,11 @@ public class MainActivity extends AppCompatActivity {
         try {
             routeLayer.removeAll();
             RouteLineStylesSet styles = RouteLineStylesSet.from(
+                    // 12/02 피드백: 지도에 원래 있는 파란 선(자전거도로 등)과 구분되게
+                    // 선을 굵게(11→14) 하고 흰 테두리 대신 진한 남색 테두리를 두껍게(2→3) 둘렀습니다.
                     RouteLineStyles.from(RouteLineStyle.from(
-                            11f, Color.rgb(44, 114, 235), 2f, Color.WHITE)));
+                            ROUTE_LINE_WIDTH, Color.rgb(44, 114, 235),
+                            ROUTE_LINE_STROKE_WIDTH, Color.rgb(13, 40, 105))));
             RouteLineSegment segment = RouteLineSegment.from(points)
                     .setStyles(styles.getStyles(0));
             routeLayer.addRouteLine(RouteLineOptions.from(segment).setStylesSet(styles));
@@ -1092,11 +1177,15 @@ public class MainActivity extends AppCompatActivity {
         } catch(Exception error) { Log.w(TAG, "현재 위치 화살표 표시 실패", error); }
     }
 
-    /** 안내 중 화살표: 줌 레벨이 높을수록(확대) 큰 이미지. 회전 중심이 맞도록 가운데 기준. */
-    private static LabelStyle[] navArrowStyles() {
+    /**
+     * 안내 중 화살표: 줌 레벨이 높을수록(확대) 큰 이미지. 회전 중심이 맞도록 가운데 기준.
+     * 색은 설정 > 주행 > 안내 화살표 색상에서 고른 값.
+     */
+    private LabelStyle[] navArrowStyles() {
+        int[] icons = NavArrowColors.find(AppPrefs.navArrowColor(this)).zoomIcons;
         LabelStyle[] styles = new LabelStyle[MARKER_ZOOM_LEVELS.length];
         for (int i = 0; i < styles.length; i++) {
-            styles[i] = LabelStyle.from(NAV_ARROW_ICONS[i])
+            styles[i] = LabelStyle.from(icons[Math.min(i, icons.length - 1)])
                     .setAnchorPoint(0.5f, 0.5f)
                     .setZoomLevel(MARKER_ZOOM_LEVELS[i]);
         }
@@ -1897,6 +1986,19 @@ public class MainActivity extends AppCompatActivity {
             applyKeepScreenOn();
         } else if (AppPrefs.VOICE_GUIDE.equals(key) && !AppPrefs.voiceGuide(this) && textToSpeech != null) {
             textToSpeech.stop(); // 말하던 안내도 바로 멈춤
+        } else if (AppPrefs.NAV_ARROW_COLOR.equals(key)) {
+            applyNavArrowColor();
+        }
+    }
+
+    /** 설정 '안내 화살표 색상': 안내 중이면 지도 위 화살표 색을 바로 바꿈 (아니면 다음 안내부터 적용) */
+    private void applyNavArrowColor() {
+        if (currentLocationLabel == null || !currentMarkerNavigation) return;
+        try {
+            currentLocationLabel.setStyles(navArrowStyles());
+            currentLocationLabel.invalidate();
+        } catch (Exception error) {
+            Log.w(TAG, "안내 화살표 색 변경 실패", error);
         }
     }
 

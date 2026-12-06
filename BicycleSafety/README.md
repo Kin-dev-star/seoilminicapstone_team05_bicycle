@@ -2,12 +2,12 @@
 
 서울시 자전거 사고 다발지역을 카카오맵에 표시하고, 카카오 자전거 경로 검색과 GPS·TTS 접근 경고를 제공하는 Android 앱입니다.
 
-> **현재 상태: 2026-11-25 실기기 테스트 준비본 (줌 제한 · 검은 화면 진단 · GPS 속도 · 안내 화면 개편 · 최근 경로 반영)**
-> 이번 변경 요약: `docs/변경기록/`의 `CHANGES_20261125_nav_ui_recent_routes.md`, `CHANGES_20261125_background_safety_login.md`, `CHANGES_20261125_lockscreen_simulation.md`, `CHANGES_20261126_voice_font_rotation_report.md`
+> **현재 상태: 2026-12-02 최종 통합본 (팀원 작업 통합 · 로딩 중 지도 미리 불러오기 · 경로선 구분 · 안내 화살표 색상)**
+> 이번 변경 요약: `docs/변경기록/CHANGES_20261202_team_merge.md` (이전: `CHANGES_20261125_*.md`, `CHANGES_20261126_voice_font_rotation_report.md`)
 > 실내 테스트: 경로 미리보기의 `▶ 주행 시뮬레이션`(디버그 빌드)으로 안내·경고·잠금화면·백그라운드를 밖에 나가지 않고 확인
 > 팀원 통합 방법: `docs/TEAM_INTEGRATION_GUIDE.md`
 > 정적 점검과 Java 단위 테스트까지만 마친 상태이며, **Android Studio 실제 빌드와 갤럭시 실기기 실행은 아직 확인 전**입니다.
-> 11/25~26 변경 기록(`CHANGES_*.md`, `README_1125_*.md`, `README_GPS_도착오판_수정_20261125.md`, `README_실기기_6기능_확인.txt`)은 모두 `docs/변경기록/`에 모았습니다.
+> 11/25~12/02 변경 기록(`CHANGES_*.md`, `README_1125_*.md`, `README_GPS_도착오판_수정_20261125.md`, `README_실기기_6기능_확인.txt`)은 모두 `docs/변경기록/`에 모았습니다.
 
 이 문서는 기존 안내 문서 3개(`README_먼저읽기.md`, `README_통합_안내.md`, `README_경로설정_통합안내.md`)를 하나로 합친 것입니다. 이전 안내 원문은 `docs/참고_기존안내/`에 보관되어 있습니다.
 

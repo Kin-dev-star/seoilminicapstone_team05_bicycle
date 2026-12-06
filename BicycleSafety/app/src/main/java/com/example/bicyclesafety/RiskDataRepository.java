@@ -45,6 +45,7 @@ public final class RiskDataRepository {
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(10000);
             conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("ngrok-skip-browser-warning", "1"); // ngrok 무료 주소의 경고 페이지 건너뛰기 (다른 서버에는 영향 없음)
             if (conn.getResponseCode() != 200) throw new IOException("팀 사고 API HTTP " + conn.getResponseCode());
             try (InputStream input = conn.getInputStream()) {
                 return parse(new String(readAll(input), StandardCharsets.UTF_8), "팀 서버 API");

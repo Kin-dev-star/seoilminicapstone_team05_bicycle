@@ -17,11 +17,13 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import com.example.app.ui.loading.BikeLoadingScreen
@@ -36,9 +38,12 @@ private const val PREFS = "bike_settings"
 private const val KEY_BLACK = "black_theme"
 /** Logcat 검색어: BicycleSafetyStartup (MainActivity와 같은 태그) */
 private const val STARTUP_TAG = "BicycleSafetyStartup"
+/** 로딩 화면이 지도 준비를 최대 몇 ms까지 기다릴지 */
+private const val MAP_WAIT_LIMIT_MS = 8000L
 
 /**
- * 앱 전체 화면: 로딩화면 → (로딩 완료 + 자전거가 화면 밖으로 나가면) → 메인 화면.
+ * 앱 전체 화면: 로딩화면 → (최소 로딩 시간 + 지도 준비 완료 + 자전거가 화면 밖으로 나가면) → 메인 화면.
+ * 메인 화면(지도)은 처음부터 로딩 화면 아래에 만들어져 있어서, 로딩 중에 지도가 미리 불러와짐.
  * Activity 에서 `setContent { BikeApp() }` 한 줄로 씀.
  *
  * @param loadInitialData 앱 시작 시 할 로딩 작업 (지도 초기화, 데이터 불러오기 등). 기본값은 임시로 1.5초 대기
@@ -73,8 +78,14 @@ fun BikeApp(
     onKakaoLogin: () -> Unit = {},
     onKakaoLogout: () -> Unit = {},
     loadInitialData: suspend () -> Unit = { delay(1500) },
+    /** 카카오맵 첫 준비가 끝났는지 (BikeUiBridge가 전달). 미리보기 등에서는 기본 true */
+    mapReady: Boolean = true,
 ) {
-    var dataReady by remember { mutableStateOf(false) }
+    var minLoadingDone by remember { mutableStateOf(false) }
+    var mapWaitTimedOut by remember { mutableStateOf(false) }
+    // 로딩 화면은 (최소 표시 시간) + (지도 준비 완료)를 모두 기다림.
+    // 지도가 너무 오래 걸리면 MAP_WAIT_LIMIT_MS 뒤에는 그냥 넘어감 (네트워크·인증 문제로 갇히지 않게)
+    val dataReady = minLoadingDone && (mapReady || mapWaitTimedOut)
     var showMain by rememberSaveable { mutableStateOf(false) }
     val activity = LocalActivity.current as? ComponentActivity
 
@@ -85,7 +96,13 @@ fun BikeApp(
     }
 
     LaunchedEffect(Unit) {
-        try { loadInitialData() } finally { dataReady = true }
+        try { loadInitialData() } finally { minLoadingDone = true }
+    }
+    val latestMapReady by rememberUpdatedState(mapReady)
+    LaunchedEffect(Unit) {
+        delay(MAP_WAIT_LIMIT_MS)
+        if (!latestMapReady) Log.w(STARTUP_TAG, "지도 준비 대기 시간 초과 → 로딩 화면 종료")
+        mapWaitTimedOut = true
     }
 
     // 느린 에뮬레이터에서 로딩 애니메이션 완료 이벤트가 누락되어도 메인 화면으로 진행.
@@ -113,9 +130,11 @@ fun BikeApp(
     }
 
     MaterialTheme(colorScheme = AppColors) {
-        // 카카오맵 네이티브 MapView가 들어 있는 화면은 Crossfade(두 화면 겹침) 없이 바로 교체합니다.
-        // 에뮬레이터·일부 기기에서 전환 애니메이션 중 지도 표면이 검게 남는 것을 피하기 위함.
-        if (showMain) {
+        // 2026-12-02: 메인 화면(카카오맵 포함)을 앱 시작부터 만들어 두고, 로딩 화면을 그 위에 덮습니다.
+        // → 로딩 애니메이션이 도는 동안 지도가 뒤에서 미리 불러와지고, 로딩이 끝나면 바로 지도가 보임.
+        // 지도 화면 자체에는 투명도 애니메이션을 걸지 않고 로딩 화면만 즉시 치움
+        // (전환 애니메이션 중 지도 표면이 검게 남던 11/25 문제를 피하기 위함).
+        Box(Modifier.fillMaxSize()) {
             MainScreen(
                 mapContent = mapContent,
                 onAnalyzeRoute = onAnalyzeRoute,
@@ -145,8 +164,18 @@ fun BikeApp(
                 onKakaoLogin = onKakaoLogin,
                 onKakaoLogout = onKakaoLogout,
             )
-        } else {
-            BikeLoadingScreen(isLoading = !dataReady, onFinished = { showMain = true })
+            if (!showMain) {
+                BikeLoadingScreen(
+                    // 로딩 중에는 뒤에 있는 지도·버튼이 눌리지 않게 터치를 모두 막음
+                    modifier = Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                        }
+                    },
+                    isLoading = !dataReady,
+                    onFinished = { showMain = true },
+                )
+            }
         }
     }
 }

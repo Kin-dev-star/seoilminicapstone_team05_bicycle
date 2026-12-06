@@ -14,6 +14,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -51,14 +52,13 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
@@ -152,6 +152,8 @@ import com.example.app.ui.RecentRouteUi
 import com.example.app.ui.AccountUi
 import com.example.app.ui.BikeUiBridge
 import com.example.bicyclesafety.AppPrefs
+import com.example.bicyclesafety.NavArrowColors
+import androidx.compose.ui.res.painterResource
 import com.example.bicyclesafety.KakaoRouteRepository
 import com.example.bicyclesafety.data.AppRepositories
 import com.example.bicyclesafety.data.ResultCallback
@@ -644,7 +646,8 @@ fun MainScreen(
                                 val p = pageProgress.value
                                 if (p < 1f) {
                                     val rect = lerp(pageFrom, Rect(Offset.Zero, size), p)
-                                    softShadow.drawRaised(this, rect, alpha = (p * 6f).coerceAtMost(1f) * (1f - p))
+                                    // 12/2 UI 수정: 원통 메뉴 막대와 같게 왼쪽·위 밝은 그림자 없이
+                                    softShadow.drawRaised(this, rect, alpha = (p * 6f).coerceAtMost(1f) * (1f - p), highlight = false)
                                 }
                             }
                     )
@@ -890,7 +893,8 @@ private fun DrumBar(
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             }
             .onPlaced(onPlaced)
-            .drawBehind { softShadow.drawRaised(this, size.toRect(), alpha = 1f - press.value) }
+            // 12/2 UI 수정: 왼쪽·위 밝은 그림자를 빼고 오른쪽 아래 어두운 그림자만 (지도 위 번짐 제거, 밝은·블랙 테마 모두)
+            .drawBehind { softShadow.drawRaised(this, size.toRect(), alpha = 1f - press.value, highlight = false) }
             .clip(CardShape)
             .background(Soft.Base)
             .softPressedInset(CardShape) { press.value }
@@ -1250,10 +1254,8 @@ private fun SheetContent(
             Text(routeUiState.message, color = Color(0xFFDC534A), fontSize = 12.sp,
                 modifier = Modifier.padding(top = 8.dp))
         SectionTitle("즐겨찾기")
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FavoriteTile(Icons.Filled.Home, "집")
-            FavoriteTile(Icons.Filled.Place, "회사")
-        }
+        // 12/2 UI 수정: 집·회사 등록·수정·삭제 (FavoriteScreen.kt). 등록한 곳을 누르면 도착지로
+        FavoriteTiles(onPick = { place -> onPlaceSelected(1, place) })
         SectionTitle("최근 경로")
         if (recentRoutes.isEmpty()) {
             Text("경로를 찾으면 최근 경로가 여기에 저장돼요. (최대 5개)",
@@ -1375,36 +1377,6 @@ private fun RowScope.MetricTile(label: String, value: String) {
     ) {
         Text(label, color = Soft.TextSub, fontSize = 12.sp)
         Text(value, color = Soft.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun RowScope.FavoriteTile(icon: ImageVector, title: String) {
-    Row(
-        Modifier
-            .weight(1f)
-            .height(64.dp)
-            .softRaised(CardShape)
-            .clip(CardShape)
-            .background(Soft.Base)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(36.dp)
-                .clip(WellShape)
-                .background(Soft.Base)
-                .softInset(WellShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = Soft.Accent, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Soft.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text("등록하기", color = Soft.TextSub, fontSize = 12.sp, maxLines = 1)
-        }
     }
 }
 
@@ -1643,12 +1615,9 @@ private fun MyPageBody(account: AccountUi, onKakaoLogin: () -> Unit, onKakaoLogo
             }
         }
         RideRecordsSection()
-        SectionHeader("내 정보")
-        SoftCard {
-            MenuRow("즐겨찾는 장소", "집 · 회사")
-            GrooveDivider()
-            MenuRow("알림", "켜짐")
-        }
+        // 12/2 UI 수정: '알림' 줄 삭제, 즐겨찾는 장소(집·회사)는 등록·수정·삭제 카드로 (FavoriteScreen.kt)
+        SectionHeader("즐겨찾는 장소")
+        FavoritePlacesCard()
     }
 }
 
@@ -1824,6 +1793,8 @@ private fun SettingsBody(s: AppSettings) {
             SwitchRow("음성 안내", "회전 방향과 사고 다발 구간을 음성으로 알려 줘요", s.voiceGuide) { s.voiceGuide = it }
             GrooveDivider()
             SwitchRow("화면 꺼짐 방지", "길 안내 중 화면을 켜 둬요 · 꺼도 잠금화면 알림과 음성은 계속돼요", s.keepScreenOn) { s.keepScreenOn = it }
+            GrooveDivider()
+            NavArrowColorRow(selected = s.navArrowColor) { s.navArrowColor = it }
         }
         SectionHeader("지도")
         SoftCard {
@@ -1833,9 +1804,63 @@ private fun SettingsBody(s: AppSettings) {
         SoftCard {
             SwitchRow("블랙 테마", "어두운 화면으로 바꿔요", Soft.isBlack) { Soft.isBlack = it }
             GrooveDivider()
-            SettingRow("라이딩 모드") { Text("추후 디자인 적용", color = Soft.TextSub, fontSize = 12.sp) }
-            GrooveDivider()
             SettingRow("앱 버전") { Text("0.1", color = Soft.TextSub, fontSize = 14.sp) }
+        }
+    }
+}
+
+/**
+ * 설정 '안내 화살표 색상': 길 안내 중 지도에 보이는 내 위치 화살표 색을 고름.
+ * 실제 지도에 쓰는 화살표 이미지를 그대로 보여 줘서 고른 색이 지도와 똑같이 보임.
+ */
+@Composable
+private fun NavArrowColorRow(selected: String, onSelect: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
+        Text("안내 화살표 색상", color = Soft.Text, fontSize = 15.sp)
+        Text("길 안내 중 지도에 보이는 내 위치 화살표 색이에요", color = Soft.TextSub, fontSize = 12.sp)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            NavArrowColors.OPTIONS.forEach { option ->
+                val isSelected = option.key == selected
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .selectable(
+                            selected = isSelected,
+                            interactionSource = null,
+                            indication = null,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(option.key) },
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .border(
+                                width = if (isSelected) 2.5.dp else 1.dp,
+                                color = if (isSelected) Soft.Accent else Soft.TextSub.copy(alpha = 0.25f),
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            painter = painterResource(option.previewIcon),
+                            contentDescription = null,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        option.label,
+                        color = if (isSelected) Soft.Accent else Soft.TextSub,
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
@@ -1846,6 +1871,7 @@ class AppSettings(private val context: Context) {
     private var voiceState by mutableStateOf(AppPrefs.voiceGuide(context))
     private var keepScreenState by mutableStateOf(AppPrefs.keepScreenOn(context))
     private var bikeLanesState by mutableStateOf(AppPrefs.bikeLanes(context))
+    private var navArrowState by mutableStateOf(AppPrefs.navArrowColor(context) ?: NavArrowColors.DEFAULT_KEY)
 
     var voiceGuide: Boolean
         get() = voiceState
@@ -1856,6 +1882,9 @@ class AppSettings(private val context: Context) {
     var bikeLanes: Boolean
         get() = bikeLanesState
         set(value) { bikeLanesState = value; AppPrefs.set(context, AppPrefs.BIKE_LANES, value) }
+    var navArrowColor: String
+        get() = navArrowState
+        set(value) { navArrowState = value; AppPrefs.setString(context, AppPrefs.NAV_ARROW_COLOR, value) }
 }
 
 /** 페이지 본문: 세로 스크롤 */
@@ -1961,26 +1990,6 @@ private fun RideRow(title: String, detail: String, date: String) {
             Text(detail, color = Soft.TextSub, fontSize = 12.sp)
         }
         Text(date, color = Soft.TextHint, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun MenuRow(title: String, value: String?) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(interactionSource = null, indication = null) {}
-            .padding(horizontal = 18.dp, vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, color = Soft.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        if (value != null) Text(value, color = Soft.TextSub, fontSize = 13.sp)
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = Soft.TextHint,
-            modifier = Modifier.size(20.dp),
-        )
     }
 }
 
@@ -2104,7 +2113,8 @@ private fun OverviewButton(open: Boolean, onClick: () -> Unit, modifier: Modifie
     Box(
         modifier
             .size(LOC_BTN)
-            .softPressable(CircleShape) { press.value }
+            // 12/2 UI 수정: 원통 메뉴처럼 왼쪽·위 밝은 그림자 없이 (밝은·블랙 테마 모두)
+            .softPressable(CircleShape, highlight = { false }) { press.value }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .semantics { contentDescription = if (open) "모아보기 닫기" else "메뉴 모아보기" },
         contentAlignment = Alignment.Center,
@@ -2135,7 +2145,8 @@ private fun MyLocationButton(active: Boolean, onClick: () -> Unit, modifier: Mod
     Box(
         modifier
             .size(LOC_BTN)
-            .softPressable(CircleShape) { press.value }
+            // 12/2 UI 수정: 원통 메뉴처럼 왼쪽·위 밝은 그림자 없이 (밝은·블랙 테마 모두)
+            .softPressable(CircleShape, highlight = { false }) { press.value }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .semantics { contentDescription = "현재 위치" },
         contentAlignment = Alignment.Center,

@@ -9,7 +9,10 @@ checks = {
     '지도 준비 시 줌 제한 적용': 'applyCameraZoomLimits(kakaoMap);' in activity
         and 'kakaoMap.setCameraMinLevel(min);' in activity and 'kakaoMap.setCameraMaxLevel(max);' in activity,
     '안내 줌(17)·기본 줌(15)이 제한 범위 안': 'NAV_ZOOM = 17;' in activity and 'moveCameraToLocation(location, 15);' in activity,
-    'Crossfade 제거': 'Crossfade(targetState' not in app and 'import androidx.compose.animation.Crossfade' not in app and 'if (showMain) {' in app,
+    'Crossfade 제거': 'Crossfade(targetState' not in app and 'import androidx.compose.animation.Crossfade' not in app and 'if (!showMain) {' in app,
+    # 12/02: 지도를 로딩 화면 아래에서 미리 시작
+    '로딩 중 지도 미리 시작': 'mapReady: Boolean' in app and 'MAP_WAIT_LIMIT_MS' in app
+        and 'mapView.post(this::startMap);' in activity and 'BikeUiBridge.mapLoadFinished' in activity,
     'Compose 시작 로그': 'Compose screen=' in app and 'BicycleSafetyStartup' in app,
     'Activity 시작 단계 로그': all(f'"{n}. ' in activity for n in range(1, 7)) and 'BicycleSafetyStartup' in activity,
 }

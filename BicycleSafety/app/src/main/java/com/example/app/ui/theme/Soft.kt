@@ -106,13 +106,15 @@ fun Modifier.softInset(shape: Shape, offset: Dp = Soft.InsetOffset, blur: Dp = S
 /**
  * 누르면 들어가는 버튼 모양 (크기가 고정된 요소용).
  * [press] 0 = 볼록, 1 = 눌려서 오목. 값은 그리기 단계에서만 읽음.
+ * [highlight] 가 false 면 왼쪽 위 밝은(하얀) 그림자를 그리지 않음
+ * (12/2 UI 수정: 지도 위에 떠 있는 동그란 버튼은 밝은 그림자 번짐 없이)
  */
-fun Modifier.softPressable(shape: Shape, press: () -> Float): Modifier = this
+fun Modifier.softPressable(shape: Shape, highlight: () -> Boolean = { true }, press: () -> Float): Modifier = this
     .dropShadow(shape) {
         radius = Soft.RaiseBlur.toPx()
         color = Soft.Light
         offset = Offset(-Soft.RaiseOffset.toPx(), -Soft.RaiseOffset.toPx())
-        alpha = 1f - press()
+        alpha = if (highlight()) 1f - press() else 0f
     }
     .dropShadow(shape) {
         radius = Soft.RaiseBlur.toPx()
@@ -184,11 +186,15 @@ class SoftShadow(density: Density, base: Dp, corner: Dp) {
         }
     }
 
-    /** [rect](요소 영역)의 볼록 그림자: 왼쪽 위 밝게, 오른쪽 아래 어둡게 */
-    fun drawRaised(scope: DrawScope, rect: Rect, alpha: Float = 1f) {
+    /**
+     * [rect](요소 영역)의 볼록 그림자: 왼쪽 위 밝게, 오른쪽 아래 어둡게.
+     * [highlight] 가 false 면 왼쪽 위 밝은(하얀) 그림자는 빼고 오른쪽 아래 어두운 그림자만 그림
+     * (12/2 UI 수정: 지도 위에 떠 있는 원통 메뉴는 밝은 그림자 번짐이 보이지 않게)
+     */
+    fun drawRaised(scope: DrawScope, rect: Rect, alpha: Float = 1f, highlight: Boolean = true) {
         if (alpha <= 0f) return
         syncTheme()
-        drawSliced(scope, rect, -offset, -offset, lightFilter, alpha)
+        if (highlight) drawSliced(scope, rect, -offset, -offset, lightFilter, alpha)
         drawSliced(scope, rect, offset, offset, darkFilter, alpha * Soft.DarkAlpha)
     }
 

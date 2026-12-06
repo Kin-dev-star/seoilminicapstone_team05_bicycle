@@ -19,7 +19,7 @@ checks = {
     '안전 우회 후보 실제 API 조회': 'KakaoRouteRepository.routeBetween(key, from, viaPlace, true)' in safe and 'riskScore(risks, candidate.points)' in safe,
     '미개선 시 동일 경로로 안내': '별도 회피 경로를 찾지 못함' in activity,
     '경로 3종 클릭 비교': 'onSelectRoute: (Int) -> Unit' in screen and 'state.choices.forEach' in nav,
-    'GPS 주행 방향 화살표': 'R.drawable.ic_nav_self_arrow' in activity and 'rotateTo(' in activity,
+    'GPS 주행 방향 화살표': 'R.drawable.ic_nav_self_arrow' in (root/'bicyclesafety/NavArrowColors.java').read_text() and 'navArrowStyles()' in activity and 'rotateTo(' in activity,
     '내비게이션 상태 및 종료 연결': 'BikeUiBridge.navStarted(' in activity and 'BikeUiBridge.navEnded()' in activity,
 }
 for name, passed in checks.items():
