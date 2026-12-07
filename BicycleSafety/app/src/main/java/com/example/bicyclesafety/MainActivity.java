@@ -184,6 +184,13 @@ public class MainActivity extends AppCompatActivity {
     private int offRouteCount = 0;           // 연속으로 경로를 벗어난 위치 수
     private long lastRerouteAt = 0;
     private boolean rerouting = false;
+    /** 2026-12-06 B: 자동 재탐색 반복·연속 실패 제한 */
+    private final ReroutePolicy reroutePolicy = new ReroutePolicy();
+    /** 마지막으로 계산한 '현재 경로에서 벗어난 거리'(m). 재탐색 결과가 왔을 때 원래 경로로 돌아왔는지 판단 */
+    private double lastOffRouteMeters = Double.NaN;
+    private boolean reroutePausedNotified = false;
+    /** 디버그: 다음 시뮬레이션에 '경로 이탈 구간'을 넣을지 */
+    private boolean simulateDetourNext = false;
     private Location previousNavLocation;
     // 저정확도/오래된/순간적으로 튄 좌표로 도착을 오판하지 않도록 상태를 분리합니다.
     private final NavigationGpsGuard navigationGpsGuard = new NavigationGpsGuard();
@@ -741,9 +748,11 @@ public class MainActivity extends AppCompatActivity {
                 try {shortest=KakaoRouteRepository.routeBetween(BuildConfig.KAKAO_REST_API_KEY,from,to,false);}
                 catch(Exception e) {shortErr=e.getMessage();}
                 if (bike==null && shortest==null)
-                    throw new IllegalStateException("자전거 경로 조회 실패: " + bikeErr + " / " + shortErr);
+                    throw new IllegalStateException(RouteErrorText.BOTH_FAILED_PREFIX + bikeErr + " / " + shortErr);
                 SafetyRoutePlanner.Selection safest=SafetyRoutePlanner.choose(
                         BuildConfig.KAKAO_REST_API_KEY,from,to,bike,shortest,accidents);
+                if (safest != null) Log.d(TAG, "안전 우선 경로 진단: " + safest.diagnosticSummary());
+                Log.d(TAG, "카카오 경로 응답 항목: " + KakaoRouteRepository.lastResponseKeys);
                 final Map<Integer,KakaoRouteRepository.Result> results=new HashMap<>();
                 if (safest != null) results.put(0,safest.route);
                 if (shortest != null) results.put(1,shortest);
@@ -782,7 +791,7 @@ public class MainActivity extends AppCompatActivity {
                     if (isDestroyed() || revision != routeRequestRevision) return;
                     routeRequestInProgress=false;
                     startGuidanceAfterAnalysis = false;
-                    BikeUiBridge.routeFailed(e.getMessage()==null?"경로 조회 실패":e.getMessage());
+                    BikeUiBridge.routeFailed(RouteErrorText.forUser(e)); // 영어 오류는 위 로그에만
                 });
             }
         });
@@ -1448,6 +1457,9 @@ public class MainActivity extends AppCompatActivity {
         rebuildHazardAhead();
         offRouteCount = 0;
         rerouting = false;
+        reroutePolicy.reset();
+        lastOffRouteMeters = Double.NaN;
+        reroutePausedNotified = false;
         previousNavLocation = null;
         navigationGpsGuard.resetArrival();
         gpsUnstableMessageShown = false;
@@ -1528,12 +1540,46 @@ public class MainActivity extends AppCompatActivity {
         onStartGuidanceRequested();
         if (!guidanceActive) { stopSimulation(); return; }
         BikeUiBridge.navSimulated(true);
-        BikeUiBridge.navMessage("주행 시뮬레이션을 시작합니다 · 실제 GPS 아님");
+        boolean detour = simulateDetourNext && BuildConfig.DEBUG;
+        simulateDetourNext = false;
+        BikeUiBridge.navMessage(detour
+                ? "경로 이탈 시뮬레이션 · 잠시 뒤 경로 옆으로 벗어났다 돌아옵니다"
+                : "주행 시뮬레이션을 시작합니다 · 실제 GPS 아님");
         acquireSimulationWakeLock();
-        startSimulationFeed(pendingRoute.points);
+        startSimulationFeed(pendingRoute.points, detour ? SIMULATION_DETOUR_AT : -1);
     }
 
-    private void startSimulationFeed(List<KakaoRouteRepository.Point> route) {
+    /**
+     * 디버그 전용 (2026-12-06 B): 주행 시뮬레이션 중 경로 옆으로 약 84m 벗어났다가 돌아옵니다.
+     * 자동 재탐색·"경로로 돌아오면 기존 경로 유지"·재탐색 후 새 경로 따라가기를 실내에서 확인하는 용도.
+     */
+    public void onSimulateDetourRequested() {
+        if (!BuildConfig.DEBUG) return;
+        simulateDetourNext = true;
+        onSimulateGuidanceRequested();
+        simulateDetourNext = false;
+    }
+
+    /** 이탈 시뮬레이션: 경로 시작 후 이만큼(m) 간 뒤 벗어나기 시작 */
+    private static final double SIMULATION_DETOUR_AT = 300.0;
+    /** 이탈 시뮬레이션: 벗어나는 데 6틱(14m씩) → 84m에서 8틱 유지 → 6틱 동안 돌아옴 */
+    private static final int SIMULATION_DETOUR_TICKS = 20;
+
+    static double detourOffsetMeters(int tick) {
+        if (tick < 0 || tick >= SIMULATION_DETOUR_TICKS) return 0;
+        if (tick < 6) return (tick + 1) * 14.0;
+        if (tick < 14) return 84.0;
+        return (SIMULATION_DETOUR_TICKS - tick) * 14.0;
+    }
+
+    /** 재탐색으로 경로가 바뀌면 시뮬레이션도 새 경로의 처음(=현재 위치)부터 따라감 */
+    private void restartSimulationFeed(List<KakaoRouteRepository.Point> route) {
+        if (!simulationActive || route == null || route.size() < 2) return;
+        if (simulationTick != null) simulationHandler.removeCallbacks(simulationTick);
+        startSimulationFeed(route, -1);
+    }
+
+    private void startSimulationFeed(List<KakaoRouteRepository.Point> route, final double detourAtMeters) {
         final List<KakaoRouteRepository.Point> points = new ArrayList<>(route);
         final double[] cumulative = new double[points.size()];
         for (int i = 1; i < points.size(); i++) {
@@ -1543,6 +1589,7 @@ public class MainActivity extends AppCompatActivity {
         final double total = cumulative[cumulative.length - 1];
         final double[] travelled = {0};
         final int[] ticksAtEnd = {0};
+        final int[] detourTick = {-1};
         simulationTick = new Runnable() {
             @Override public void run() {
                 if (!simulationActive || !guidanceActive) return;
@@ -1553,8 +1600,23 @@ public class MainActivity extends AppCompatActivity {
                 double segLen = Math.max(1e-6, cumulative[seg] - cumulative[seg - 1]);
                 double t = Math.max(0, Math.min(1, (d - cumulative[seg - 1]) / segLen));
                 Location fake = new Location(SIMULATION_PROVIDER);
-                fake.setLatitude(a.latitude + (b.latitude - a.latitude) * t);
-                fake.setLongitude(a.longitude + (b.longitude - a.longitude) * t);
+                double fakeLat = a.latitude + (b.latitude - a.latitude) * t;
+                double fakeLng = a.longitude + (b.longitude - a.longitude) * t;
+                // 디버그 이탈 시뮬레이션: 진행 방향 오른쪽으로 잠시 벗어남
+                if (detourAtMeters >= 0 && d >= detourAtMeters && detourTick[0] < SIMULATION_DETOUR_TICKS) {
+                    double offset = detourOffsetMeters(++detourTick[0]);
+                    if (detourTick[0] == 0) Log.d(TAG, "[시뮬레이션] 경로 이탈 시작 (출발 후 " + Math.round(d) + "m)");
+                    double cos = Math.cos(Math.toRadians(fakeLat));
+                    double east = (b.longitude - a.longitude) * 111320.0 * cos;
+                    double north = (b.latitude - a.latitude) * 111320.0;
+                    double len = Math.hypot(east, north);
+                    if (len > 0.01 && offset > 0) {
+                        fakeLat += (-east / len) * offset / 111320.0;
+                        fakeLng += (north / len) * offset / (111320.0 * cos);
+                    }
+                }
+                fake.setLatitude(fakeLat);
+                fake.setLongitude(fakeLng);
                 fake.setAccuracy(5f);
                 fake.setSpeed(d >= total ? 0f : (float) SIMULATION_SPEED_MPS);
                 fake.setBearing((float) bearingDegrees(a.latitude, a.longitude, b.latitude, b.longitude));
@@ -1646,6 +1708,7 @@ public class MainActivity extends AppCompatActivity {
         hazardAhead = null;
         rerouting = false;
         offRouteCount = 0;
+        lastOffRouteMeters = Double.NaN;
         previousNavLocation = null;
         navigationGpsGuard.resetArrival();
         gpsUnstableMessageShown = false;
@@ -1741,6 +1804,7 @@ public class MainActivity extends AppCompatActivity {
         NavigationTracker.Snapshot snap = navTracker.update(location.getLatitude(), location.getLongitude());
         if (followMyLocation) moveCameraToLocation(location, NAV_ZOOM);
         boolean offRoute = snap.offRouteMeters > OFF_ROUTE_METERS;
+        lastOffRouteMeters = snap.offRouteMeters;
 
         // 경로 투영 결과만으로 '도착' 처리하면 GPS 튐/교차 경로 때문에 오종료될 수 있습니다.
         // 실제 목적지까지 25m 이내 + 경로 끝 25m 이내 + 경로 위 + 오차 20m 이하,
@@ -1760,10 +1824,17 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         // GPS 튐을 피하려고 3번 연속 벗어났을 때만 자동 재탐색 (15초 간격)
+        // 2026-12-06: 2분에 3번까지, 연속 2번 실패하면 1분 쉼 (ReroutePolicy). 수동 버튼은 제한 없음
         offRouteCount = offRoute ? offRouteCount + 1 : 0;
-        if (offRouteCount >= 3 && !rerouting
-                && SystemClock.elapsedRealtime() - lastRerouteAt > 15000) {
-            requestReroute(location, true);
+        if (!offRoute) reroutePausedNotified = false;
+        if (offRouteCount >= 3 && !rerouting) {
+            long now = SystemClock.elapsedRealtime();
+            if (reroutePolicy.canAutoReroute(now)) {
+                requestReroute(location, true);
+            } else if (reroutePolicy.isPaused(now) && !reroutePausedNotified) {
+                reroutePausedNotified = true;
+                BikeUiBridge.navMessage("자동 재탐색을 잠시 멈췄어요 · 재탐색 버튼으로 다시 찾을 수 있어요");
+            }
         }
 
         List<KakaoRouteRepository.GuideStep> steps = navTracker.getSteps();
@@ -1913,18 +1984,27 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         rerouting = true;
-        lastRerouteAt = SystemClock.elapsedRealtime();
+        final long startedAt = SystemClock.elapsedRealtime();
+        lastRerouteAt = startedAt;
+        reroutePolicy.onStarted(startedAt, automatic);
         BikeUiBridge.navRerouting(true);
         if (automatic) speakQueued("경로를 다시 찾습니다.");
+        // 2026-12-06: 모드와 관계없이 재탐색 시작·결과를 로그로 남김 (실기기 확인용, 동작 변화 없음)
+        Log.d(TAG, "재탐색 시작: " + (automatic ? "자동" : "수동") + " / 모드 " + currentRouteMode
+                + " / 경로에서 " + (Double.isNaN(lastOffRouteMeters) ? "?" : Math.round(lastOffRouteMeters) + "m"));
         final KakaoRouteRepository.Result previous = pendingRoute;
         final double lat = from.getLatitude();
         final double lng = from.getLongitude();
         final int revision = routeRequestRevision;
         final List<RiskPoint> currentHazards = new ArrayList<>(hazardPoints);
+        final boolean safeMode = currentRouteMode == 0;
         routeWorker.execute(() -> {
             try {
-                KakaoRouteRepository.Result result;
-                if (currentRouteMode == 0) {
+                KakaoRouteRepository.Result found;
+                boolean fellBack = false;
+                if (safeMode) {
+                    // 2026-12-06: 주행 중이므로 전체 8초 안에 끝냄. 안전 경로를 못 구하면 자전거 기본 경로로 안내
+                    final long deadline = startedAt + ReroutePolicy.SAFE_REROUTE_BUDGET_MS;
                     KakaoRouteRepository.PlaceOption startPlace =
                             new KakaoRouteRepository.PlaceOption("현재 위치", "", lat, lng);
                     KakaoRouteRepository.PlaceOption to =
@@ -1935,22 +2015,55 @@ public class MainActivity extends AppCompatActivity {
                     catch(Exception error) {Log.w(TAG, "재탐색 자전거도로 경로 실패", error);}
                     try { shortest = KakaoRouteRepository.routeBetween(BuildConfig.KAKAO_REST_API_KEY, startPlace, to, false); }
                     catch(Exception error) {Log.w(TAG, "재탐색 최단 경로 실패", error);}
-                    SafetyRoutePlanner.Selection safe = SafetyRoutePlanner.choose(
-                            BuildConfig.KAKAO_REST_API_KEY, startPlace, to, bike, shortest, currentHazards);
-                    if (safe == null) throw new IllegalStateException("안전 우선 재탐색 후보 없음");
-                    result = safe.route;
+                    if (bike == null && shortest == null) throw new java.io.IOException("재탐색 경로 조회 실패");
+                    SafetyRoutePlanner.Selection safe = null;
+                    long now = SystemClock.elapsedRealtime();
+                    if (deadline - now >= 1000) {
+                        try {
+                            safe = SafetyRoutePlanner.choose(BuildConfig.KAKAO_REST_API_KEY, startPlace, to,
+                                    bike, shortest, currentHazards, ReroutePolicy.RIDING_MAX_CANDIDATES,
+                                    ReroutePolicy.remainingSeconds(deadline, now));
+                        } catch (Exception error) {
+                            Log.w(TAG, "안전 우선 재탐색 실패 → 기본 경로 사용", error);
+                        }
+                    }
+                    if (safe != null && safe.route != null) {
+                        Log.d(TAG, "안전 우선 재탐색 진단: " + safe.diagnosticSummary());
+                        found = safe.route;
+                    } else {
+                        Log.d(TAG, "안전 우선 재탐색 시간 초과·실패 → 자전거 기본 경로로 안내");
+                        found = bike != null ? bike : shortest;
+                        fellBack = true;
+                    }
                 } else {
-                    result = KakaoRouteRepository.rerouteFrom(
+                    found = KakaoRouteRepository.rerouteFrom(
                             BuildConfig.KAKAO_REST_API_KEY, lat, lng, previous);
                 }
+                final KakaoRouteRepository.Result newRoute = found;
+                final boolean usedFallback = fellBack;
                 List<RiskPoint> nearby = new ArrayList<>();
                 for (RiskPoint hazard : currentHazards) {
-                    if (distanceToRoute(hazard, result.points) <= ROUTE_HAZARD_METERS) nearby.add(hazard);
+                    if (distanceToRoute(hazard, newRoute.points) <= ROUTE_HAZARD_METERS) nearby.add(hazard);
                 }
                 runOnUiThread(() -> {
                     rerouting = false;
                     BikeUiBridge.navRerouting(false);
-                    if (isDestroyed() || revision != routeRequestRevision || !guidanceActive) return;
+                    long tookMs = SystemClock.elapsedRealtime() - startedAt;
+                    if (isDestroyed() || revision != routeRequestRevision || !guidanceActive) {
+                        Log.d(TAG, "재탐색 결과: 버림 (안내 종료 또는 다른 경로 요청) / " + tookMs + "ms");
+                        return;
+                    }
+                    reroutePolicy.onSucceeded();
+                    // 찾는 사이 원래 경로로 돌아왔으면(자동 재탐색일 때만) 경로를 바꾸지 않음
+                    if (ReroutePolicy.keepExistingRoute(automatic, lastOffRouteMeters, OFF_ROUTE_METERS)) {
+                        Log.d(TAG, "재탐색 결과: 경로로 돌아와 기존 경로 유지 / " + tookMs + "ms");
+                        offRouteCount = 0;
+                        BikeUiBridge.navMessage("경로로 돌아와서 기존 경로로 계속 안내합니다.");
+                        return;
+                    }
+                    final KakaoRouteRepository.Result result = newRoute;
+                    Log.d(TAG, "재탐색 결과: 새 경로 " + result.distanceMeters + "m"
+                            + (usedFallback ? " (자전거 기본 경로)" : "") + " / " + tookMs + "ms");
                     offRouteCount = 0;
                     pendingRoute = result;
                     routeHazardsVisible.clear();
@@ -1962,7 +2075,12 @@ public class MainActivity extends AppCompatActivity {
                     resetNavAnnouncements();
                     rebuildHazardAhead();
                     BikeUiBridge.navRouteReplaced(result.durationSeconds, result.distanceMeters, hazardFractions());
-                    BikeUiBridge.navMessage("새 경로로 안내합니다.");
+                    BikeUiBridge.navMessage(usedFallback
+                            ? "새 경로로 안내합니다 · 자전거도로 기본 경로" : "새 경로로 안내합니다.");
+                    speakQueued("새 경로로 안내합니다."); // 음성 안내 설정이 꺼져 있으면 말하지 않음
+                    lastOffRouteMeters = Double.NaN;
+                    // 시뮬레이션 중이면 새 경로를 따라 계속 주행
+                    if (simulationActive) restartSimulationFeed(result.points);
                     if (lastLocation != null) updateNavigation(lastLocation);
                 });
             } catch (Exception error) {
@@ -1971,7 +2089,10 @@ public class MainActivity extends AppCompatActivity {
                     rerouting = false;
                     BikeUiBridge.navRerouting(false);
                     if (isDestroyed() || !guidanceActive) return;
-                    BikeUiBridge.navMessage("재탐색 실패 · 네트워크를 확인해 주세요.");
+                    reroutePolicy.onFailed(SystemClock.elapsedRealtime());
+                    // pendingRoute 는 그대로라 지도와 안내는 기존 경로로 계속됨
+                    BikeUiBridge.navMessage("재탐색 실패 · 기존 경로로 계속 안내합니다 (네트워크 확인)");
+                    if (automatic) speakQueued("경로를 찾지 못해 기존 경로로 안내합니다.");
                 });
             }
         });

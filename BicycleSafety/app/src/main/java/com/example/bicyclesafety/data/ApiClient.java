@@ -35,15 +35,26 @@ public final class ApiClient {
         return url;
     }
 
+    /** 기본 연결 시간 제한: ngrok 경유·느린 LTE에서도 대부분 연결되는 값 */
+    private static final int DEFAULT_CONNECT_TIMEOUT_MS = 8000;
+    /** 기본 응답 시간 제한: 목록 조회처럼 응답이 큰 요청까지 고려한 값 */
+    private static final int DEFAULT_READ_TIMEOUT_MS = 12000;
+
     /** GET/POST/DELETE 요청 후 응답 JSON. 서버가 {"ok":false,"error":"..."} 를 주면 ApiException */
     public static JSONObject request(String method, String path, JSONObject body, String sessionToken)
             throws IOException {
+        return request(method, path, body, sessionToken, DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_READ_TIMEOUT_MS);
+    }
+
+    /** 시간 제한을 따로 정하는 요청 (2026-12-07: 로그인 서버 확인은 짧게) */
+    public static JSONObject request(String method, String path, JSONObject body, String sessionToken,
+                                     int connectTimeoutMs, int readTimeoutMs) throws IOException {
         if (!isConfigured()) throw new IOException("서버 주소(TEAM_API_BASE_URL)가 설정되지 않았습니다.");
         HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl() + path).openConnection();
         try {
             conn.setRequestMethod(method);
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(12000);
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("ngrok-skip-browser-warning", "1"); // ngrok 무료 주소의 경고 페이지 건너뛰기 (다른 서버에는 영향 없음)
             if (sessionToken != null && !sessionToken.isEmpty()) {

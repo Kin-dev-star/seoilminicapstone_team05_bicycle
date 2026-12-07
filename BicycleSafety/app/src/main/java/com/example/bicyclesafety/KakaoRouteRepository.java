@@ -292,6 +292,18 @@ public final class KakaoRouteRepository {
                 previous.bicycleFirst);
     }
 
+    /**
+     * 2026-12-06 진단용: 마지막 자전거 경로 응답에 들어 있던 항목 이름(값 없음).
+     * 도로 종류·통행 불가 같은 정보가 응답에 있는지 실기기 로그로 확인하려고 남김.
+     */
+    static volatile String lastResponseKeys = "";
+
+    private static void collectKeys(JSONObject obj, String prefix, java.util.Set<String> out) {
+        if (obj == null) return;
+        java.util.Iterator<String> it = obj.keys();
+        while (it.hasNext()) out.add(prefix + it.next());
+    }
+
     private static Result requestRoute(String key, Place start, Place end,
                                        boolean bicycleFirst) throws IOException, JSONException {
         String params = "?start_x=" + start.longitude
@@ -316,9 +328,14 @@ public final class KakaoRouteRepository {
         List<GuideStep> guideSteps = new ArrayList<>();
         int legDistance = 0;
         int legTime = 0;
+        java.util.Set<String> keys = new java.util.TreeSet<>();
+        collectKeys(route, "route.", keys);
+        collectKeys(route.optJSONObject("properties"), "route.properties.", keys);
         for (int i = 0; i < legs.length(); i++) {
             JSONObject leg = legs.getJSONObject(i);
             JSONObject legProps = leg.optJSONObject("properties");
+            collectKeys(leg, "leg.", keys);
+            collectKeys(legProps, "leg.properties.", keys);
             if (legProps != null) {
                 legDistance += legProps.optInt("distance", 0);
                 legTime += legProps.optInt("time", 0);
@@ -328,6 +345,8 @@ public final class KakaoRouteRepository {
             for (int j = 0; j < steps.length(); j++) {
                 JSONObject step = steps.getJSONObject(j);
                 JSONObject stepProps = step.optJSONObject("properties");
+                collectKeys(step, "step.", keys);
+                collectKeys(stepProps, "step.properties.", keys);
 
                 if (stepProps != null) {
                     String guidance = stepProps.optString("guidance", "").trim();
@@ -357,6 +376,7 @@ public final class KakaoRouteRepository {
                 }
             }
         }
+        lastResponseKeys = keys.toString();
         if (points.size() < 2) {
             throw new IOException("경로 좌표가 부족해 지도에 표시할 수 없습니다.");
         }

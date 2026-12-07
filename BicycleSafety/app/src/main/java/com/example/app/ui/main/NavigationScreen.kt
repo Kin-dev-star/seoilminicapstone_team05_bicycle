@@ -99,6 +99,7 @@ fun RoutePreviewPanel(
     modifier: Modifier = Modifier,
     onGuideFromMyLocation: () -> Unit = {},
     onSimulateGuidance: () -> Unit = {},
+    onSimulateDetour: () -> Unit = {},
 ) {
     val minutes = ((state.durationSeconds ?: 0) + 59) / 60
     val (distNumber, distUnit) = formatDistance(state.distanceMeters ?: 0)
@@ -219,6 +220,15 @@ fun RoutePreviewPanel(
                     .padding(top = 10.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onSimulateGuidance)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+            // 2026-12-06: 경로를 잠시 벗어났다 돌아오는 시뮬레이션 (자동 재탐색 확인용, 디버그 전용)
+            Text(
+                "▶ 경로 이탈 시뮬레이션 (재탐색 확인용)",
+                color = NavBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onSimulateDetour)
                     .padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }

@@ -2,8 +2,11 @@ package com.example.bicyclesafety;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -64,6 +67,10 @@ public final class SafetyRoutePlanner {
         public int candidatesValid;
         /** 비용이 아니라 '위험 25% 이상 감소' 기준으로 고른 대안인지 */
         public boolean safetyFallback;
+        /** 2026-12-06: 실제로 고른 우회 경로가 RouteSanity 점검에 걸린 항목 (기본 경로면 빈 목록) */
+        public List<String> chosenFlags = Collections.emptyList();
+        /** 2026-12-06: 우회 검사를 건너뛴 이유 (사고 이력 없음 등). 검사했으면 빈 문자열 */
+        public String note = "";
 
         public Selection(KakaoRouteRepository.Result route, boolean distinct, int hazards,
                          double baselineScore, double score) {
@@ -71,9 +78,29 @@ public final class SafetyRoutePlanner {
             this.baselineScore = baselineScore; this.score = score;
         }
 
+        /** 2026-12-06: 후보를 버린 이유별 개수 (거리 초과, 되돌아오기, API 실패 등) */
+        public final Map<String, Integer> rejectReasons = new LinkedHashMap<>();
+        /** 2026-12-06: RouteSanity 점검에 걸린 항목별 개수 (지금은 진단만, 버리지 않음) */
+        public final Map<String, Integer> sanityFlags = new LinkedHashMap<>();
+
         Selection diagnostics(int tried, int valid) {
             this.candidatesTried = tried; this.candidatesValid = valid;
             return this;
+        }
+
+        Selection diagnostics(int tried, int valid, Map<String, Integer> rejects, Map<String, Integer> flags) {
+            diagnostics(tried, valid);
+            if (rejects != null) rejectReasons.putAll(rejects);
+            if (flags != null) sanityFlags.putAll(flags);
+            return this;
+        }
+
+        /** 로그용 한 줄 요약 */
+        public String diagnosticSummary() {
+            return "후보 " + candidatesTried + "개 / 통과 " + candidatesValid + "개 / 버린 이유 " + rejectReasons
+                    + " / 점검 " + sanityFlags + (distinct ? " / 대안 선택" : " / 기본 경로 유지")
+                    + (distinct ? " / 고른 경로 점검 " + chosenFlags : "")
+                    + (note.isEmpty() ? "" : " / " + note);
         }
 
         /** 위험 점수 감소율 (0~100) */
@@ -147,6 +174,17 @@ public final class SafetyRoutePlanner {
     public static Selection choose(String key, KakaoRouteRepository.PlaceOption from,
             KakaoRouteRepository.PlaceOption to, KakaoRouteRepository.Result bike,
             KakaoRouteRepository.Result shortest, List<RiskPoint> risks) {
+        return choose(key, from, to, bike, shortest, risks, MAX_CANDIDATES, CANDIDATE_TIMEOUT_SECONDS);
+    }
+
+    /**
+     * 2026-12-06: 주행 중 재탐색용. 후보 수와 시간 제한을 줄여 빨리 끝냄
+     * (ReroutePolicy.RIDING_MAX_CANDIDATES, 남은 시간). 시간 안에 못 받은 후보는 '시간 초과'로 세고 버림.
+     */
+    public static Selection choose(String key, KakaoRouteRepository.PlaceOption from,
+            KakaoRouteRepository.PlaceOption to, KakaoRouteRepository.Result bike,
+            KakaoRouteRepository.Result shortest, List<RiskPoint> risks,
+            int maxCandidates, long timeoutSeconds) {
         if (bike == null && shortest == null) return null;
         int baseDistance = Math.min(bike == null ? Integer.MAX_VALUE : bike.distanceMeters,
                 shortest == null ? Integer.MAX_VALUE : shortest.distanceMeters);
@@ -163,37 +201,52 @@ public final class SafetyRoutePlanner {
         final double baselineCost = bestCost;
         if (risks == null || risks.isEmpty() || baselineScore <= 0
                 || best.distanceMeters > 20000 || best.points.size() < 3) {
-            return new Selection(best, false, riskCount(risks, best.points), baselineScore, baselineScore);
+            Selection early = new Selection(best, false, riskCount(risks, best.points), baselineScore, baselineScore);
+            early.note = baselineScore <= 0 ? "기본 경로 주변 사고 이력 없음"
+                    : best.distanceMeters > 20000 ? "20km 넘어 우회 검사 생략" : "경로 좌표 부족";
+            return early;
         }
 
         List<Via> vias = candidateVias(risks, best.points, from, to, baseDistance);
+        if (maxCandidates > 0 && vias.size() > maxCandidates) vias = new ArrayList<>(vias.subList(0, maxCandidates));
         if (vias.isEmpty()) {
-            return new Selection(best, false, riskCount(risks, best.points), baselineScore, baselineScore);
+            Selection early = new Selection(best, false, riskCount(risks, best.points), baselineScore, baselineScore);
+            early.note = "우회 지점 후보를 만들지 못함";
+            return early;
         }
         int valid = 0;
         KakaoRouteRepository.Result safest = null;
         double safestScore = baselineScore;
+        List<String> bestFlags = Collections.emptyList(), safestFlags = Collections.emptyList();
+        Map<String, Integer> rejects = new LinkedHashMap<>();
+        Map<String, Integer> flags = new LinkedHashMap<>();
 
         final int maxDistance = (int) Math.round(baseDistance * MAX_DETOUR_RATIO);
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(PARALLEL_REQUESTS, vias.size()));
-        List<Callable<KakaoRouteRepository.Result>> jobs = new ArrayList<>();
+        List<Callable<Attempt>> jobs = new ArrayList<>();
         for (Via via : vias) {
             jobs.add(() -> routeThrough(key, from, via, to, maxDistance));
         }
         try {
-            List<Future<KakaoRouteRepository.Result>> futures =
-                    pool.invokeAll(jobs, CANDIDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            for (Future<KakaoRouteRepository.Result> future : futures) {
-                KakaoRouteRepository.Result candidate;
-                try { candidate = future.get(); } catch (Exception skipped) { continue; }
+            List<Future<Attempt>> futures =
+                    pool.invokeAll(jobs, Math.max(1, timeoutSeconds), TimeUnit.SECONDS);
+            for (Future<Attempt> future : futures) {
+                Attempt attempt;
+                try { attempt = future.get(); }
+                catch (CancellationException timeout) { add(rejects, REJECT_TIMEOUT); continue; }
+                catch (Exception skipped) { add(rejects, REJECT_API); continue; }
+                if (attempt == null) continue;
+                for (String flag : attempt.flags) add(flags, flag);
+                if (attempt.rejected != null) { add(rejects, attempt.rejected); continue; }
+                KakaoRouteRepository.Result candidate = attempt.result;
                 if (candidate == null) continue;
                 valid++;
                 double s = riskScore(risks, candidate.points);
                 double c = cost(s, candidate.distanceMeters, baseDistance);
-                if (c < bestCost - 1e-9) { best = candidate; bestScore = s; bestCost = c; }
+                if (c < bestCost - 1e-9) { best = candidate; bestScore = s; bestCost = c; bestFlags = attempt.flags; }
                 if (s < safestScore - 1e-9
                         && candidate.distanceMeters <= baseDistance * (1 + SAFETY_FALLBACK_MAX_EXTRA)) {
-                    safest = candidate; safestScore = s;
+                    safest = candidate; safestScore = s; safestFlags = attempt.flags;
                 }
             }
         } catch (InterruptedException interrupted) {
@@ -204,19 +257,46 @@ public final class SafetyRoutePlanner {
         int tried = vias.size();
         boolean improved = bestScore < baselineScore && bestCost <= baselineCost - MIN_IMPROVEMENT;
         if (improved) {
-            return new Selection(best, true, riskCount(risks, best.points), baselineScore, bestScore)
-                    .diagnostics(tried, valid);
+            Selection sel = new Selection(best, true, riskCount(risks, best.points), baselineScore, bestScore)
+                    .diagnostics(tried, valid, rejects, flags);
+            sel.chosenFlags = bestFlags;
+            return sel;
         }
         if (safest != null && isSafetyFallback(baselineScore, safestScore)) {
             Selection sel = new Selection(safest, true, riskCount(risks, safest.points), baselineScore, safestScore)
-                    .diagnostics(tried, valid);
+                    .diagnostics(tried, valid, rejects, flags);
             sel.safetyFallback = true;
+            sel.chosenFlags = safestFlags;
             return sel;
         }
         // 개선 폭이 작으면 원래 기본 경로를 그대로 사용
         KakaoRouteRepository.Result base = pickBase(bike, shortest, risks, baseDistance);
         return new Selection(base, false, riskCount(risks, base.points), baselineScore, baselineScore)
-                .diagnostics(tried, valid);
+                .diagnostics(tried, valid, rejects, flags);
+    }
+
+    // ───────── 후보 진단 (2026-12-06) ─────────
+
+    static final String REJECT_TOO_LONG = "거리 초과";
+    static final String REJECT_OUT_AND_BACK = "찍고 오는 경로";
+    static final String REJECT_API = "경로 조회 실패";
+    static final String REJECT_TIMEOUT = "시간 초과";
+
+    /** 우회 후보 하나의 조회 결과: 경로 또는 버린 이유, 그리고 RouteSanity 점검 결과 */
+    static final class Attempt {
+        final KakaoRouteRepository.Result result;
+        final String rejected;
+        final List<String> flags;
+        Attempt(KakaoRouteRepository.Result result, String rejected, List<String> flags) {
+            this.result = result; this.rejected = rejected;
+            this.flags = flags == null ? Collections.<String>emptyList() : flags;
+        }
+        static Attempt rejected(String reason, List<String> flags) { return new Attempt(null, reason, flags); }
+    }
+
+    private static void add(Map<String, Integer> counts, String key) {
+        Integer old = counts.get(key);
+        counts.put(key, old == null ? 1 : old + 1);
     }
 
     /** 위험 점수를 25% 이상 줄였는지 */
@@ -244,16 +324,21 @@ public final class SafetyRoutePlanner {
     }
 
     /** 출발 → 우회 지점 → 도착을 실제 자전거 경로 2구간으로 조회해 하나의 경로로 합칩니다. */
-    private static KakaoRouteRepository.Result routeThrough(String key, KakaoRouteRepository.PlaceOption from,
+    private static Attempt routeThrough(String key, KakaoRouteRepository.PlaceOption from,
             Via via, KakaoRouteRepository.PlaceOption to, int maxDistance) throws Exception {
         KakaoRouteRepository.PlaceOption viaPlace =
                 new KakaoRouteRepository.PlaceOption("우회지점", "", via.latitude, via.longitude);
         KakaoRouteRepository.Result first = KakaoRouteRepository.routeBetween(key, from, viaPlace, true);
-        if (first.distanceMeters > maxDistance) return null;
+        if (first.distanceMeters > maxDistance) return Attempt.rejected(REJECT_TOO_LONG, null);
         KakaoRouteRepository.Result second = KakaoRouteRepository.routeBetween(key, viaPlace, to, true);
+        // 이어 붙인 결과 점검 (되돌아가기·우회지점 멀리 붙음·이음매 끊김·유턴·고리). 지금은 진단만.
+        List<KakaoRouteRepository.GuideStep> allSteps = new ArrayList<>(first.guideSteps);
+        allSteps.addAll(second.guideSteps);
+        List<String> flags = RouteSanity.check(first.points, second.points, via.latitude, via.longitude, allSteps);
         int distance = first.distanceMeters + second.distanceMeters;
-        if (distance > maxDistance) return null;
-        if (isOutAndBack(first.points, second.points)) return null;
+        if (distance > maxDistance) return Attempt.rejected(REJECT_TOO_LONG, flags);
+        if (isOutAndBack(first.points, second.points)) return Attempt.rejected(REJECT_OUT_AND_BACK, flags);
+        if (RouteSanity.ENFORCE && !flags.isEmpty()) return Attempt.rejected(flags.get(0), flags);
 
         List<KakaoRouteRepository.Point> points = new ArrayList<>(first.points);
         for (int i = 0; i < second.points.size(); i++) {
@@ -276,9 +361,9 @@ public final class SafetyRoutePlanner {
             if (g.contains("출발")) continue;
             steps.add(step);
         }
-        return new KakaoRouteRepository.Result(distance, first.durationSeconds + second.durationSeconds,
+        return new Attempt(new KakaoRouteRepository.Result(distance, first.durationSeconds + second.durationSeconds,
                 first.matchedOrigin, second.matchedDestination, points, steps,
-                to.name, to.latitude, to.longitude, true);
+                to.name, to.latitude, to.longitude, true), null, flags);
     }
 
     // ───────── 우회 후보 만들기 ─────────

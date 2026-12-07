@@ -255,6 +255,7 @@ fun MainScreen(
     onPreviewLayout: (Int) -> Unit = {},
     onRecenter: () -> Unit = {},
     onSimulateGuidance: () -> Unit = {},
+    onSimulateDetour: () -> Unit = {},
     account: AccountUi = AccountUi(),
     onKakaoLogin: () -> Unit = {},
     onKakaoLogout: () -> Unit = {},
@@ -553,6 +554,7 @@ fun MainScreen(
                         onStartGuidance = onStartGuidance,
                         onGuideFromMyLocation = onGuideFromMyLocation,
                         onSimulateGuidance = onSimulateGuidance,
+                        onSimulateDetour = onSimulateDetour,
                         onEditRoute = openRouteFromPreview,
                         onClose = onClearRoute,
                         modifier = Modifier
@@ -1427,6 +1429,14 @@ private fun RouteField(
                     if (value.isEmpty()) Text(placeholder, color = Soft.TextHint, fontSize = 14.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     inner()
+                }
+                // 2026-12-06: 글자가 있을 때만 전체 지우기(X). 빈칸으로 바꾸는 것뿐이라
+                // 출발칸은 기존처럼 '내 위치'로 돌아감 (onStartChange 의 빈칸 처리)
+                if (value.isNotEmpty()) {
+                    Icon(
+                        Icons.Filled.Close, contentDescription = "입력 지우기", tint = Soft.TextHint,
+                        modifier = Modifier.clip(CircleShape).clickable { onValueChange("") }.padding(8.dp).size(16.dp),
+                    )
                 }
                 if (trailing != null) trailing()
             }

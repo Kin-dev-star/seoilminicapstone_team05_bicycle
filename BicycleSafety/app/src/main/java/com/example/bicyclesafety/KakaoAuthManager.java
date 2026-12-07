@@ -38,6 +38,10 @@ public final class KakaoAuthManager {
     private static final String TAG = "BicycleSafety";
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** 로그인 서버 확인 시간 제한: 서버가 꺼져 있을 때 로그인 결과를 오래 기다리지 않게 (다른 API는 ApiClient 기본값) */
+    private static final int SERVER_VERIFY_TIMEOUT_MS = 5000;
+    /** 서버 확인 실패 시 화면 문구 (영어 오류 내용은 로그에만 남김) */
+    static final String SERVER_UNAVAILABLE_MESSAGE = "로그인 완료 · 지금은 서버에 연결할 수 없어 이 폰에만 저장돼요";
 
     public interface Listener {
         /** session == null 이면 로그인 실패/취소. message는 화면에 보여 줄 안내 */
@@ -123,7 +127,8 @@ public final class KakaoAuthManager {
             try {
                 JSONObject body = new JSONObject();
                 body.put("accessToken", accessToken);
-                JSONObject res = ApiClient.request("POST", "/api/auth/kakao", body, null);
+                JSONObject res = ApiClient.request("POST", "/api/auth/kakao", body, null,
+                        SERVER_VERIFY_TIMEOUT_MS, SERVER_VERIFY_TIMEOUT_MS);
                 session = new UserSession(res.optLong("kakaoId", kakaoId),
                         res.optString("nickname", nickname), res.optString("sessionToken", ""),
                         true, res.optLong("expiresAt", 0));
@@ -131,7 +136,7 @@ public final class KakaoAuthManager {
             } catch (Exception error) {
                 Log.w(TAG, "서버 토큰 검증 실패", error);
                 session = new UserSession(kakaoId, nickname, "", false, 0);
-                message = "카카오 로그인은 됐지만 서버 검증 실패: " + error.getMessage();
+                message = SERVER_UNAVAILABLE_MESSAGE;
             }
             SessionStore.save(app, session);
             final UserSession result = session;

@@ -357,6 +357,7 @@ object BikeUiBridge {
                     onPreviewLayout = { heightPx -> activity.onRoutePreviewLayout(heightPx) },
                     onRecenter = { activity.onRecenterRequested() },
                     onSimulateGuidance = { activity.onSimulateGuidanceRequested() },
+                    onSimulateDetour = { activity.onSimulateDetourRequested() },
                     account = accountUi,
                     onKakaoLogin = { activity.onKakaoLoginRequested() },
                     onKakaoLogout = { activity.onKakaoLogoutRequested() },
