@@ -145,6 +145,38 @@ public final class KakaoAuthManager {
         });
     }
 
+    /** 앱 시작 시 서버 세션이 끝났을 때 화면 문구 */
+    static final String SESSION_EXPIRED_MESSAGE = "로그인이 만료됐어요 · 마이페이지에서 다시 로그인해 주세요";
+
+    /**
+     * 앱 시작 시 저장된 서버 세션이 아직 유효한지 GET /api/me 로 확인 (2026-12-09).
+     * - 서버가 401(세션 없음·만료·서버 DB 초기화)을 주면: 이 폰 로그인은 유지하되 '서버 인증 안 됨'으로 바꾸고 안내.
+     *   그대로 두면 서버 저장 기능이 계속 401만 받음.
+     * - 서버가 꺼져 있거나 네트워크 오류면: 아무것도 바꾸지 않음 (다음 실행 때 다시 확인).
+     * listener는 상태가 바뀌었을 때만 메인 스레드에서 한 번 호출됩니다.
+     */
+    public static void revalidate(Context context, Listener listener) {
+        Context app = context.getApplicationContext();
+        UserSession saved = SessionStore.load(app);
+        if (saved == null || !saved.serverVerified || saved.sessionToken.isEmpty() || !ApiClient.isConfigured()) return;
+        NETWORK.execute(() -> {
+            try {
+                ApiClient.request("GET", "/api/me", null, saved.sessionToken,
+                        SERVER_VERIFY_TIMEOUT_MS, SERVER_VERIFY_TIMEOUT_MS);
+            } catch (ApiClient.ApiException error) {
+                if (error.status != 401) return;
+                UserSession current = SessionStore.load(app);
+                // 확인하는 사이 다시 로그인·로그아웃했으면 건드리지 않음
+                if (current == null || !saved.sessionToken.equals(current.sessionToken)) return;
+                UserSession local = new UserSession(saved.kakaoId, saved.nickname, "", false, 0);
+                SessionStore.save(app, local);
+                MAIN.post(() -> listener.onResult(local, SESSION_EXPIRED_MESSAGE));
+            } catch (Exception error) {
+                Log.w(TAG, "세션 확인 실패(서버 꺼짐 등, 그대로 유지)", error);
+            }
+        });
+    }
+
     /** 카카오 로그아웃 + 서버 세션 종료(가능하면) + 저장된 세션 삭제 */
     public static void logout(Context context, Runnable done) {
         Context app = context.getApplicationContext();

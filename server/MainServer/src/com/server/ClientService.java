@@ -42,6 +42,10 @@ public class ClientService extends Thread{
 				ApiResponse response;
 				if(request.path.startsWith("/api/")) {
 					response=ApiRouter.handle(context,request);
+					if(response==null) response=ApiResponse.error(500,"서버 오류가 발생했습니다."); // 처리 함수가 null을 돌려줘도 연결이 끊기지 않게
+				}else if(!ServerConfig.current().legacyEnabled) {
+					// 2026-12-09: 예전 숫자 주소(/1, /2)는 기본으로 막음 (ngrok으로 인터넷에 열려 있음)
+					response=ApiResponse.error(404,"없는 주소입니다.");
 				}else {
 					String get=request.path.length()>1?URLDecoder.decode(request.path.substring(1),StandardCharsets.UTF_8):"";
 					String result="";

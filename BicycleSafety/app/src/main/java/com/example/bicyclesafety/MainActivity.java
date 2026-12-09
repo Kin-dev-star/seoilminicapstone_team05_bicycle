@@ -21,6 +21,7 @@ import android.os.CancellationSignal;
 import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.os.SystemClock;
+import com.kakao.vectormap.MapGravity;
 import com.kakao.vectormap.label.Label;
 import java.util.Locale;
 import java.util.HashMap;
@@ -234,6 +235,10 @@ public class MainActivity extends AppCompatActivity {
         Log.i(STARTUP_TAG, "2. Compose 화면 연결 완료 (안전 안내 필요=" + !isSafetyConfirmed + ")");
         publishRecentRoutes(RecentRouteStore.load(this));
         publishAccount(SessionStore.load(this), null);
+        // 서버 세션이 끝났으면(401) '서버 인증 안 됨'으로 바꾸고 다시 로그인 안내 (서버 꺼짐이면 그대로)
+        KakaoAuthManager.revalidate(this, (session, message) -> {
+            if (!isDestroyed()) publishAccount(session, message);
+        });
         // 지도/팝업/안내 UI가 만든 직후 실제 사고 기록을 백그라운드에서 읽습니다.
         loadRiskData();
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
@@ -1238,15 +1243,14 @@ public class MainActivity extends AppCompatActivity {
                 if (layer != null) {
                     layer.removeAll();
                     LatLng spot = LatLng.from(latitude, longitude);
-                    // 정확한 위치: 파란 점 (사고 지점 빨간 점과 구분)
-                    layer.addLabel(LabelOptions.from("place_focus_dot", spot)
-                            .setStyles(LabelStyle.from().setTextStyles(40, Color.rgb(37, 99, 235), 4, Color.WHITE))
-                            .setTexts(new LabelTextBuilder().setTexts("●")));
-                    // 이름: 점 위쪽
-                    layer.addLabel(LabelOptions.from("place_focus_name", spot)
-                            .setStyles(LabelStyle.from()
+                    // 2026-12-09: 글자만 있는 라벨은 anchor가 적용되지 않아 이름이 점 한가운데에 겹쳐 보였음.
+                    // → 핀 아이콘 하나에 이름을 붙이고(아이콘 위쪽), 핀 끝이 정확한 위치를 가리키게 함.
+                    //   모양도 핀이라 내 위치 파란 점·사고 지점 빨간 점과 구분됨.
+                    layer.addLabel(LabelOptions.from("place_focus", spot)
+                            .setStyles(LabelStyle.from(R.drawable.ic_place_focus_pin)
+                                    .setAnchorPoint(0.5f, 1.0f)
                                     .setTextStyles(30, Color.rgb(37, 99, 235), 4, Color.WHITE)
-                                    .setAnchorPoint(0.5f, 1.6f))
+                                    .setTextGravity(MapGravity.TOP))
                             .setTexts(new LabelTextBuilder().setTexts(label)));
                     centerOnNextLocation = false; // 첫 GPS 위치로 화면이 되돌아가지 않게
                     moveCameraToPoint(latitude, longitude, 16);

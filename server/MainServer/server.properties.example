@@ -6,3 +6,5 @@ db.user=root
 db.password=root
 # 카카오 디벨로퍼스 > 내 애플리케이션 > BicycleSafety > 앱 정보의 '앱 ID'(숫자)
 kakao.appId=
+# 예전 숫자 주소(/1, /2) 사용 여부. 인터넷(ngrok)에 열려 있으니 TestClient 시험할 때만 true
+legacy.enabled=false

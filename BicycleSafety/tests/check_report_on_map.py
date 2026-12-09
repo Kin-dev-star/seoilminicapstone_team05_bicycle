@@ -15,6 +15,16 @@ checks = {
     '첫 GPS 위치로 되돌아가지 않음': 'centerOnNextLocation = false; // 첫 GPS 위치로' in main,
     '새 경로 시 마커 지움': 'clearPlaceFocus();' in main,
 }
+# 2026-12-09: 제보 위치 이름이 점 한가운데 겹치던 문제 → 핀 아이콘 + 이름은 아이콘 위
+_focus = main[main.index('public void showPlaceOnMap'):main.index('private void clearPlaceFocus')]
+checks.update({
+    '제보 위치는 핀 아이콘 라벨 하나': 'LabelStyle.from(R.drawable.ic_place_focus_pin)' in _focus and _focus.count('layer.addLabel(') == 1,
+    '핀 끝이 정확한 위치 (anchor 0.5, 1.0)': '.setAnchorPoint(0.5f, 1.0f)' in _focus,
+    '이름은 핀 위쪽 (MapGravity.TOP)': '.setTextGravity(MapGravity.TOP)' in _focus and 'import com.kakao.vectormap.MapGravity;' in main,
+    '글자만 있는 점 라벨 제거': '"●"' not in _focus and '1.6f' not in _focus,
+    '핀 이미지 파일 있음 (nodpi)': (root / 'app/src/main/res/drawable-nodpi/ic_place_focus_pin.png').exists(),
+})
+
 for name, ok in checks.items():
     if not ok:
         raise AssertionError('FAIL: ' + name)

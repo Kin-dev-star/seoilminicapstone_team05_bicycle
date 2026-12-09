@@ -18,12 +18,19 @@ public final class ServerConfig {
     public final String dbPassword;
     /** 카카오 디벨로퍼스 '앱 ID'(숫자). 토큰이 우리 앱에서 발급됐는지 확인할 때 사용 */
     public final long kakaoAppId;
+    /**
+     * 예전 숫자 주소(/1 데이터, /2 계정 만들기) 허용 여부. 기본 false (2026-12-09).
+     * ngrok으로 서버가 인터넷에 열려 있어서, 켜 두면 누구나 계정 테이블에 쓰기·데이터 읽기가 가능함.
+     * TestClient로 예전 기능을 시험할 때만 server.properties 에 legacy.enabled=true.
+     */
+    public final boolean legacyEnabled;
 
     private static ServerConfig current;
 
-    private ServerConfig(int port, String dbUrl, String dbUser, String dbPassword, long kakaoAppId) {
+    private ServerConfig(int port, String dbUrl, String dbUser, String dbPassword, long kakaoAppId, boolean legacyEnabled) {
         this.port = port; this.dbUrl = dbUrl; this.dbUser = dbUser; this.dbPassword = dbPassword;
         this.kakaoAppId = kakaoAppId;
+        this.legacyEnabled = legacyEnabled;
     }
 
     public static synchronized ServerConfig load() {
@@ -44,7 +51,8 @@ public final class ServerConfig {
         String user = value(p, "db.user", "DB_USER", "root");
         String pass = value(p, "db.password", "DB_PASSWORD", "root");
         long appId = parseLong(value(p, "kakao.appId", "KAKAO_APP_ID", "0"), 0);
-        current = new ServerConfig(port, url, user, pass, appId);
+        boolean legacy = Boolean.parseBoolean(value(p, "legacy.enabled", "LEGACY_ENABLED", "false"));
+        current = new ServerConfig(port, url, user, pass, appId, legacy);
         return current;
     }
 
