@@ -31,7 +31,7 @@ public final class ServerReportRepository implements ReportRepository {
     @Override
     public void get(String id, ResultCallback<HazardReport> callback) {
         DataExecutors.run(() -> JsonCodec.report(
-                ApiClient.request("GET", "/api/reports/" + URLEncoder.encode(id, "UTF-8"), null, session)
+                ApiClient.request("GET", "/api/reports?id=" + URLEncoder.encode(id, "UTF-8"), null, session)
                         .getJSONObject("item")), callback);
     }
 

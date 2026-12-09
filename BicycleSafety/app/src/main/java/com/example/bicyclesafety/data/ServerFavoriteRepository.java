@@ -36,7 +36,7 @@ public final class ServerFavoriteRepository implements FavoriteRepository {
     @Override
     public void delete(String id, ResultCallback<Boolean> callback) {
         DataExecutors.run(() -> {
-            ApiClient.request("DELETE", "/api/favorites/" + URLEncoder.encode(id, "UTF-8"), null, session);
+            ApiClient.request("DELETE", "/api/favorites?id=" + URLEncoder.encode(id, "UTF-8"), null, session);
             return true;
         }, callback);
     }

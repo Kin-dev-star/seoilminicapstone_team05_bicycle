@@ -78,12 +78,14 @@ LaunchedEffect(Unit) {
 |---|---|---|---|
 | GET | `/api/favorites` | - (Bearer) | `{"ok":true,"items":[즐겨찾기]}` |
 | POST | `/api/favorites` | 즐겨찾기 (id가 ""이면 새로 추가, HOME/WORK는 사용자당 1개로 덮어쓰기) | `{"ok":true,"item":즐겨찾기}` |
-| DELETE | `/api/favorites/{id}` | - (Bearer) | `{"ok":true}` |
+| DELETE | `/api/favorites?id=즐겨찾기id` | - (Bearer) | `{"ok":true}` (본인 것만, 없으면 404) |
 | GET | `/api/rides?limit=10` | - (Bearer) | `{"ok":true,"items":[주행기록 최신순]}` |
 | POST | `/api/rides` | 주행기록 | `{"ok":true,"item":주행기록}` |
 | GET | `/api/reports?page=0&size=20` | - (로그인 불필요) | `{"ok":true,"items":[제보 최신순]}` |
-| GET | `/api/reports/{id}` | - | `{"ok":true,"item":제보}` |
+| GET | `/api/reports?id=제보id` | - | `{"ok":true,"item":제보}` (id 없으면 목록) |
 | POST | `/api/reports` | 제보 (authorNickname·createdAt은 서버가 채움) | `{"ok":true,"item":제보}` |
+
+**id는 주소 경로(`/api/reports/아이디`)가 아니라 `?id=` 쿼리로 보냅니다 (12/09 변경).** 서버 `ApiRouter`는 주소를 `equals`로 비교하므로 `if (p.equals("/api/reports")) return ReportApi.handle(context, request);`처럼 연결하고, id는 `request.query.getOrDefault("id", "").trim()`으로 꺼냅니다. GET 요청에는 본문을 넣을 수 없어서(안드로이드 오류) 쿼리를 씁니다.
 
 JSON 필드 (앱 `JsonCodec.java`와 동일):
 - 즐겨찾기: `id, type(HOME|WORK|OTHER), label, placeName, address, latitude, longitude`
