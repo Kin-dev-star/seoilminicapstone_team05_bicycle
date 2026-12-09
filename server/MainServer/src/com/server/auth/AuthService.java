@@ -124,6 +124,34 @@ public final class AuthService {
         }
     }
 
+    /**
+     * 회원 탈퇴 (2026-12-09): 이 사용자의 제보·주행기록·즐겨찾기·세션·회원 정보를 한 번에 삭제.
+     * 아직 만들지 않은 테이블은 건너뜀. 하나라도 실패하면 전부 되돌림.
+     */
+    public void deleteUser(long kakaoId) throws SQLException {
+        String[] tables = {"hazard_report", "ride_record", "favorite_place", "user_session", "kakao_user"};
+        try (Connection c = context.sqlConnector_CreateConnection(0)) {
+            boolean auto = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try {
+                for (String table : tables) {
+                    try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE kakao_id = ?")) {
+                        ps.setLong(1, kakaoId);
+                        ps.executeUpdate();
+                    } catch (SQLException e) {
+                        if (e.getErrorCode() != 1146) throw e;   // 1146 = 테이블 없음 → 건너뜀
+                    }
+                }
+                c.commit();
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(auto);
+            }
+        }
+    }
+
     public static String bearer(ApiRequest request) {
         String h = request.header("authorization");
         if (h == null || !h.regionMatches(true, 0, "Bearer ", 0, 7)) return null;

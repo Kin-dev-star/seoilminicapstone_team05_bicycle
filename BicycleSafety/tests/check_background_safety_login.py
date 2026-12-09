@@ -44,7 +44,7 @@ checks = {
     '서버 토큰 검증 요청': '"/api/auth/kakao"' in auth and 'SessionStore.save(' in auth,
     '디버그에서만 http 허용': 'android:usesCleartextTraffic="${usesCleartextTraffic}"' in manifest
         and gradle.count('manifestPlaceholders["usesCleartextTraffic"]') == 2,
-    '마이페이지 로그인 카드': 'MyPageBody(account, onKakaoLogin, onKakaoLogout)' in screen and '"카카오 로그인"' in screen
+    '마이페이지 로그인 카드': 'MyPageBody(account, onKakaoLogin, onKakaoLogout, onKakaoWithdraw)' in screen and '"카카오 로그인"' in screen
         and 'fun accountUpdated(' in bridge,
     # 데이터 틀
     '데이터 모델·저장소 파일': all((data / f).exists() for f in [

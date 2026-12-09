@@ -361,6 +361,7 @@ object BikeUiBridge {
                     account = accountUi,
                     onKakaoLogin = { activity.onKakaoLoginRequested() },
                     onKakaoLogout = { activity.onKakaoLogoutRequested() },
+                    onKakaoWithdraw = { activity.onKakaoWithdrawRequested() },
                     mapReady = mapLoaded,
                 )
             val focus = mapFocusRequest

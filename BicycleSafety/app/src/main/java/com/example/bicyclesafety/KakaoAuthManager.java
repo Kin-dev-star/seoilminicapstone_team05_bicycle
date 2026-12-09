@@ -1,5 +1,7 @@
 package com.example.bicyclesafety;
 
+import java.util.Collections;
+import com.kakao.sdk.auth.model.Prompt;
 import android.app.Activity;
 import android.content.Context;
 import android.os.Handler;
@@ -43,6 +45,20 @@ public final class KakaoAuthManager {
     /** 서버 확인 실패 시 화면 문구 (영어 오류 내용은 로그에만 남김) */
     static final String SERVER_UNAVAILABLE_MESSAGE = "로그인 완료 · 지금은 서버에 연결할 수 없어 이 폰에만 저장돼요";
 
+    /** 로그아웃·탈퇴 뒤 다음 로그인은 카카오톡 자동 로그인 대신 계정 선택부터 (2026-12-09) */
+    private static final String LOGIN_PREFS = "kakao_login_prefs";
+    private static final String KEY_FORCE_SELECT = "force_account_select";
+
+    private static void setForceAccountSelect(Context context, boolean on) {
+        context.getApplicationContext().getSharedPreferences(LOGIN_PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_FORCE_SELECT, on).apply();
+    }
+
+    private static boolean forceAccountSelect(Context context) {
+        return context.getApplicationContext().getSharedPreferences(LOGIN_PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_FORCE_SELECT, false);
+    }
+
     public interface Listener {
         /** session == null 이면 로그인 실패/취소. message는 화면에 보여 줄 안내 */
         void onResult(UserSession session, String message);
@@ -62,7 +78,11 @@ public final class KakaoAuthManager {
             return Unit.INSTANCE;
         };
         try {
-            if (UserApiClient.getInstance().isKakaoTalkLoginAvailable(activity)) {
+            if (forceAccountSelect(activity)) {
+                // 로그아웃·탈퇴 후: 카카오톡이 바로 같은 계정으로 들어가지 않게 카카오계정 '계정 선택' 화면부터
+                UserApiClient.getInstance().loginWithKakaoAccount(activity,
+                        Collections.singletonList(Prompt.SELECT_ACCOUNT), accountCallback);
+            } else if (UserApiClient.getInstance().isKakaoTalkLoginAvailable(activity)) {
                 UserApiClient.getInstance().loginWithKakaoTalk(activity, (token, error) -> {
                     if (error != null) {
                         if (cancelled(error)) {
@@ -91,6 +111,7 @@ public final class KakaoAuthManager {
 
     /** 카카오 사용자 정보(닉네임) 확인 후 서버 검증 */
     private static void afterKakaoLogin(Context context, String accessToken, Listener listener) {
+        setForceAccountSelect(context, false);
         UserApiClient.getInstance().me((user, error) -> {
             long kakaoId = 0;
             String nickname = "";
@@ -177,11 +198,76 @@ public final class KakaoAuthManager {
         });
     }
 
+    public interface WithdrawListener {
+        /** done=false 이면 아무것도 지우지 않았음 (message에 이유) */
+        void onResult(boolean done, String message);
+    }
+
+    /**
+     * 회원 탈퇴 (2026-12-09)
+     * 1) 서버 인증된 세션이면 DELETE /api/me → 서버의 제보·주행기록·즐겨찾기·세션·회원 정보 삭제.
+     *    서버에 연결이 안 되거나 세션이 만료(401)면 여기서 멈춤 (서버 정보가 남은 채 탈퇴되지 않게).
+     * 2) 카카오 연결 끊기(unlink) 3) 이 폰의 로그인·즐겨찾기·주행 기록·제보 삭제.
+     */
+    public static void withdraw(Context context, WithdrawListener listener) {
+        Context app = context.getApplicationContext();
+        UserSession session = SessionStore.load(app);
+        NETWORK.execute(() -> {
+            if (session != null && session.serverVerified && !session.sessionToken.isEmpty() && ApiClient.isConfigured()) {
+                try {
+                    ApiClient.request("DELETE", "/api/me", null, session.sessionToken,
+                            SERVER_VERIFY_TIMEOUT_MS, 10000);
+                } catch (ApiClient.ApiException error) {
+                    Log.w(TAG, "서버 탈퇴 실패", error);
+                    String text = error.status == 401
+                            ? "로그인이 만료돼 탈퇴하지 못했어요 · 로그아웃 후 다시 로그인해서 탈퇴해 주세요"
+                            : "서버에서 회원 정보를 지우지 못했어요 · 잠시 후 다시 시도해 주세요";
+                    MAIN.post(() -> listener.onResult(false, text));
+                    return;
+                } catch (Exception error) {
+                    Log.w(TAG, "서버 탈퇴 실패(연결 안 됨)", error);
+                    MAIN.post(() -> listener.onResult(false, "서버에 연결할 수 없어 탈퇴하지 못했어요 · 서버가 켜져 있을 때 다시 시도해 주세요"));
+                    return;
+                }
+            }
+            MAIN.post(() -> unlinkAndClear(app, listener));
+        });
+    }
+
+    private static void unlinkAndClear(Context app, WithdrawListener listener) {
+        try {
+            UserApiClient.getInstance().unlink(error -> {
+                clearLocalData(app);
+                if (error != null) {
+                    Log.w(TAG, "카카오 연결 끊기 실패", error);
+                    MAIN.post(() -> listener.onResult(true, "회원 탈퇴했어요 · 카카오 연결 끊기는 실패해 카카오톡 설정에서 직접 끊을 수 있어요"));
+                } else {
+                    MAIN.post(() -> listener.onResult(true, "회원 탈퇴했어요 · 이 폰의 기록도 모두 지웠어요"));
+                }
+                return Unit.INSTANCE;
+            });
+        } catch (Exception error) {
+            Log.w(TAG, "카카오 연결 끊기 호출 실패", error);
+            clearLocalData(app);
+            MAIN.post(() -> listener.onResult(true, "회원 탈퇴했어요 · 카카오 연결 끊기는 실패해 카카오톡 설정에서 직접 끊을 수 있어요"));
+        }
+    }
+
+    /** 이 폰에 저장된 로그인·즐겨찾기·주행 기록·제보 삭제 (LocalJsonList 저장소 이름과 같아야 함) */
+    private static void clearLocalData(Context app) {
+        SessionStore.clear(app);
+        for (String prefs : new String[]{"local_favorites", "local_ride_records", "local_hazard_reports"}) {
+            app.getSharedPreferences(prefs, Context.MODE_PRIVATE).edit().clear().apply();
+        }
+        setForceAccountSelect(app, true);
+    }
+
     /** 카카오 로그아웃 + 서버 세션 종료(가능하면) + 저장된 세션 삭제 */
     public static void logout(Context context, Runnable done) {
         Context app = context.getApplicationContext();
         UserSession session = SessionStore.load(app);
         SessionStore.clear(app);
+        setForceAccountSelect(app, true);
         if (session != null && !session.sessionToken.isEmpty() && ApiClient.isConfigured()) {
             NETWORK.execute(() -> {
                 try { ApiClient.request("POST", "/api/auth/logout", new JSONObject(), session.sessionToken); }

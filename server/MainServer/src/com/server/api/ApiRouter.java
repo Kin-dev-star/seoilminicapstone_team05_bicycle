@@ -14,6 +14,7 @@ import java.util.Map;
  *
  *  POST /api/auth/kakao   {"accessToken":"..."}  → 카카오 토큰 검증 후 세션 발급
  *  GET  /api/me           (Authorization: Bearer 세션) → 로그인 사용자
+ *  DELETE /api/me         (Authorization: Bearer 세션) → 회원 탈퇴 (본인 제보·기록·즐겨찾기·세션·회원 정보 삭제)
  *  POST /api/auth/logout  (Authorization: Bearer 세션) → 세션 삭제
  *  GET  /api/hazards      → 사고다발지역 JSON (앱 지도 표시용)
  *
@@ -48,7 +49,11 @@ public final class ApiRouter {
             String m = request.method;
             if (p.equals("/api/auth/kakao")) return m.equals("POST") ? kakaoLogin(request) : notAllowed();
             if (p.equals("/api/auth/logout")) return m.equals("POST") ? logout(request) : notAllowed();
-            if (p.equals("/api/me")) return m.equals("GET") ? me(request) : notAllowed();
+            if (p.equals("/api/me")) {
+                if (m.equals("GET")) return me(request);
+                if (m.equals("DELETE")) return withdraw(request);   // 회원 탈퇴
+                return notAllowed();
+            }
             if (p.equals("/api/hazards")) return m.equals("GET") ? ApiResponse.rawJson(200, HazardData.json()) : notAllowed();
             if (p.equals("/api/health")) return ok(new LinkedHashMap<>());
             return ApiResponse.error(404, "없는 API입니다: " + p);
@@ -86,6 +91,14 @@ public final class ApiRouter {
         out.put("kakaoId", kakaoId);
         out.put("nickname", auth.nicknameOf(kakaoId));
         return ok(out);
+    }
+
+    /** DELETE /api/me : 회원 탈퇴. 로그인한 본인 데이터만 삭제 */
+    private static ApiResponse withdraw(ApiRequest request) throws Exception {
+        long kakaoId = auth.requireUser(request);
+        auth.deleteUser(kakaoId);
+        System.out.println("회원 탈퇴 처리 완료");   // 개인 식별 정보는 기록하지 않음
+        return ok(new LinkedHashMap<>());
     }
 
     private static ApiResponse logout(ApiRequest request) throws Exception {

@@ -12,7 +12,7 @@ client = (server / 'src/com/server/ClientService.java').read_text(encoding='utf-
 config = (server / 'src/com/server/ServerConfig.java').read_text(encoding='utf-8')
 example = (server / 'server.properties.example').read_text(encoding='utf-8')
 
-reval = auth[auth.index('public static void revalidate'):auth.index('public static void logout')]
+reval = auth[auth.index('public static void revalidate'):auth.index('public interface WithdrawListener')]
 checks = {
     # 앱: 세션 재확인
     '재확인 함수 있음': 'public static void revalidate(Context context, Listener listener)' in auth,

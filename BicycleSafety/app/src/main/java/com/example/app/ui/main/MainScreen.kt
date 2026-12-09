@@ -3,6 +3,7 @@ package com.example.app.ui.main
 import android.content.Context
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.window.Dialog
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -259,6 +260,7 @@ fun MainScreen(
     account: AccountUi = AccountUi(),
     onKakaoLogin: () -> Unit = {},
     onKakaoLogout: () -> Unit = {},
+    onKakaoWithdraw: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val softShadow = remember(density) { SoftShadow(density, base = BAR_H, corner = CORNER) }
@@ -662,6 +664,7 @@ fun MainScreen(
                         account = account,
                         onKakaoLogin = onKakaoLogin,
                         onKakaoLogout = onKakaoLogout,
+                        onKakaoWithdraw = onKakaoWithdraw,
                     )
                 }
             }
@@ -1457,6 +1460,7 @@ private fun PageOverlay(
     account: AccountUi,
     onKakaoLogin: () -> Unit,
     onKakaoLogout: () -> Unit,
+    onKakaoWithdraw: () -> Unit,
 ) {
     val density = LocalDensity.current
     val barW = with(density) { from.width.toDp() }
@@ -1491,6 +1495,7 @@ private fun PageOverlay(
             account = account,
             onKakaoLogin = onKakaoLogin,
             onKakaoLogout = onKakaoLogout,
+            onKakaoWithdraw = onKakaoWithdraw,
             modifier = Modifier.graphicsLayer { alpha = ((progress() - 0.3f) / 0.7f).coerceIn(0f, 1f) },
         )
     }
@@ -1514,6 +1519,7 @@ private fun PageContent(
     account: AccountUi = AccountUi(),
     onKakaoLogin: () -> Unit = {},
     onKakaoLogout: () -> Unit = {},
+    onKakaoWithdraw: () -> Unit = {},
 ) {
     Column(modifier.fillMaxSize()) {
         Row(
@@ -1530,7 +1536,7 @@ private fun PageContent(
             Text(page.pageTitle, color = Soft.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
         when (page) {
-            NavItem.Account -> MyPageBody(account, onKakaoLogin, onKakaoLogout)
+            NavItem.Account -> MyPageBody(account, onKakaoLogin, onKakaoLogout, onKakaoWithdraw)
             NavItem.Settings -> SettingsBody(settings)
             NavItem.Report -> ReportScreen()   // 제보게시판 (ReportScreen.kt, 김지우)
             else -> PlaceholderBody(page)
@@ -1574,7 +1580,13 @@ private fun PlaceholderBody(page: NavItem) {
 
 /** 마이페이지 (임시 내용) */
 @Composable
-private fun MyPageBody(account: AccountUi, onKakaoLogin: () -> Unit, onKakaoLogout: () -> Unit) {
+private fun MyPageBody(
+    account: AccountUi,
+    onKakaoLogin: () -> Unit,
+    onKakaoLogout: () -> Unit,
+    onKakaoWithdraw: () -> Unit,
+) {
+    var confirmWithdraw by remember { mutableStateOf(false) }
     PageBody {
         // 프로필 카드: 카카오 로그인 상태 (아래 기록·내 정보 영역은 UI/UX 담당이 data 패키지 저장소로 연결)
         SoftCard {
@@ -1624,10 +1636,51 @@ private fun MyPageBody(account: AccountUi, onKakaoLogin: () -> Unit, onKakaoLogo
                 )
             }
         }
-        RideRecordsSection()
-        // 12/2 UI 수정: '알림' 줄 삭제, 즐겨찾는 장소(집·회사)는 등록·수정·삭제 카드로 (FavoriteScreen.kt)
-        SectionHeader("즐겨찾는 장소")
-        FavoritePlacesCard()
+        // 로그인·로그아웃·탈퇴로 상태가 바뀌면 아래 기록·즐겨찾기를 새로 읽음 (탈퇴 후 지운 기록이 남아 보이지 않게)
+        key(account.loggedIn) {
+            RideRecordsSection()
+            // 12/2 UI 수정: '알림' 줄 삭제, 즐겨찾는 장소(집·회사)는 등록·수정·삭제 카드로 (FavoriteScreen.kt)
+            SectionHeader("즐겨찾는 장소")
+            FavoritePlacesCard()
+        }
+        // 회원 탈퇴: 눈에 덜 띄게 맨 아래 작은 글씨 (2026-12-09)
+        if (account.loggedIn && !account.busy) {
+            Text(
+                "회원 탈퇴",
+                color = Soft.TextHint, fontSize = 12.sp,
+                modifier = Modifier
+                    .padding(top = 20.dp, bottom = 8.dp)
+                    .clickable { confirmWithdraw = true }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+    }
+    if (confirmWithdraw) {
+        Dialog(onDismissRequest = { confirmWithdraw = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Soft.Base)
+                    .padding(22.dp)
+            ) {
+                Text("회원 탈퇴할까요?", color = Soft.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "카카오 계정 연결이 끊기고, 서버에 저장된 내 정보와 이 휴대폰의 즐겨찾기·주행 기록·제보가 모두 삭제돼요. 되돌릴 수 없어요.",
+                    color = Soft.TextSub, fontSize = 13.sp, lineHeight = 19.sp,
+                )
+                Spacer(Modifier.height(20.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    SoftTextButton("취소") { confirmWithdraw = false }
+                    Spacer(Modifier.width(12.dp))
+                    SoftTextButton("탈퇴하기") {
+                        confirmWithdraw = false
+                        onKakaoWithdraw()
+                    }
+                }
+            }
+        }
     }
 }
 

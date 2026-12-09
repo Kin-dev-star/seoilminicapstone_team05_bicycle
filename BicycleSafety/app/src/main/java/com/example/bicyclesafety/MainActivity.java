@@ -1931,6 +1931,17 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    /** 마이페이지 '회원 탈퇴' (확인 창에서 '탈퇴하기'를 누른 뒤) */
+    public void onKakaoWithdrawRequested() {
+        UserSession current = SessionStore.load(this);
+        if (current == null) return;
+        BikeUiBridge.accountUpdated(true, current.nickname, current.serverVerified, "회원 탈퇴 중…", true);
+        KakaoAuthManager.withdraw(this, (done, message) -> {
+            if (isDestroyed()) return;
+            publishAccount(done ? null : SessionStore.load(this), message);
+        });
+    }
+
     private void publishAccount(UserSession session, String message) {
         String text = message == null ? "" : message;
         if (session == null) BikeUiBridge.accountUpdated(false, "", false, text, false);

@@ -78,6 +78,7 @@ fun BikeApp(
     account: AccountUi = AccountUi(),
     onKakaoLogin: () -> Unit = {},
     onKakaoLogout: () -> Unit = {},
+    onKakaoWithdraw: () -> Unit = {},
     loadInitialData: suspend () -> Unit = { delay(1500) },
     /** 카카오맵 첫 준비가 끝났는지 (BikeUiBridge가 전달). 미리보기 등에서는 기본 true */
     mapReady: Boolean = true,
@@ -165,6 +166,7 @@ fun BikeApp(
                 account = account,
                 onKakaoLogin = onKakaoLogin,
                 onKakaoLogout = onKakaoLogout,
+                onKakaoWithdraw = onKakaoWithdraw,
             )
             if (!showMain) {
                 BikeLoadingScreen(
