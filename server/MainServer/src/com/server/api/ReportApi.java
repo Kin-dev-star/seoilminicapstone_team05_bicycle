@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 제보 게시판 API (2026-12-12 통합: 이준민 12/09 server2 의 reports() 설계를 바탕으로 윤현호가 정리).
+ * 제보 게시판 API (2026-12-12 통합: 이준민 12/09 server2 의 reports() 설계를 바탕으로 윤현호가 AI(Claude)를 활용해 작성).
  *
  *  GET  /api/reports?page=0&size=20   로그인 불필요, 최신순 목록  → {"ok":true,"items":[...]}
  *  GET  /api/reports?id=제보id         로그인 불필요, 하나          → {"ok":true,"item":{...}}

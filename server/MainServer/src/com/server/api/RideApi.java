@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 주행 기록 API (2026-12-12 통합: 이준민 12/09 server2 의 rides() 설계를 바탕으로 윤현호가 정리).
+ * 주행 기록 API (2026-12-12 통합: 이준민 12/09 server2 의 rides() 설계를 바탕으로 윤현호가 AI(Claude)를 활용해 작성).
  *
  *  GET  /api/rides?limit=200   로그인 필요, 내 기록만 최신순  → {"ok":true,"items":[...]}
  *  POST /api/rides             로그인 필요, 본문 = JSON       → {"ok":true,"item":{...}}

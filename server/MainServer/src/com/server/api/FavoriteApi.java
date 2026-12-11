@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 즐겨찾기 API (2026-12-12 통합: 이준민 12/09 server2 의 favorites() 설계를 바탕으로 윤현호가 정리).
+ * 즐겨찾기 API (2026-12-12 통합: 이준민 12/09 server2 의 favorites() 설계를 바탕으로 윤현호가 AI(Claude)를 활용해 작성).
  *
  *  GET    /api/favorites              로그인 필요, 내 즐겨찾기 (집 → 회사 → 나머지)  → {"ok":true,"items":[...]}
  *  POST   /api/favorites              로그인 필요, id "" 면 추가 / 있으면 수정        → {"ok":true,"item":{...}}
