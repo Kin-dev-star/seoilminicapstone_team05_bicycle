@@ -2,3 +2,4 @@ server.properties
 bin/
 out/
 sources.txt
+test_run/

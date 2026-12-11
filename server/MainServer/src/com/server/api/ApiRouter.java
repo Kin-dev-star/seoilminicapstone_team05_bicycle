@@ -15,6 +15,9 @@ import java.util.Map;
  *  POST /api/auth/kakao   {"accessToken":"..."}  → 카카오 토큰 검증 후 세션 발급
  *  GET  /api/me           (Authorization: Bearer 세션) → 로그인 사용자
  *  DELETE /api/me         (Authorization: Bearer 세션) → 회원 탈퇴 (본인 제보·기록·즐겨찾기·세션·회원 정보 삭제)
+ *  GET  /api/reports[?page=&size=|?id=]  POST /api/reports        → ReportApi   (목록·상세는 로그인 불필요)
+ *  GET  /api/rides?limit=                POST /api/rides          → RideApi     (본인 것만)
+ *  GET  /api/favorites  POST /api/favorites  DELETE /api/favorites?id=  → FavoriteApi (본인 것만)
  *  POST /api/auth/logout  (Authorization: Bearer 세션) → 세션 삭제
  *  GET  /api/hazards      → 사고다발지역 JSON (앱 지도 표시용)
  *
@@ -34,6 +37,8 @@ public final class ApiRouter {
         try {
             auth.ensureTables();
             System.out.println("로그인 테이블 준비 완료 (kakao_user, user_session)");
+            DataTables.ensure(context);
+            System.out.println("데이터 테이블 준비 완료 (hazard_report, ride_record, favorite_place)");
         } catch (SQLException e) {
             System.out.println("로그인 테이블 준비 실패 - MySQL 연결을 확인하세요: " + e.getMessage());
         }
@@ -56,6 +61,10 @@ public final class ApiRouter {
             }
             if (p.equals("/api/hazards")) return m.equals("GET") ? ApiResponse.rawJson(200, HazardData.json()) : notAllowed();
             if (p.equals("/api/health")) return ok(new LinkedHashMap<>());
+            // 2026-12-12 제보·주행기록·즐겨찾기 (이준민 server2 설계 → 통합). id 는 ?id= 쿼리
+            if (p.equals("/api/reports")) return ReportApi.handle(context, request);
+            if (p.equals("/api/rides")) return RideApi.handle(context, request);
+            if (p.equals("/api/favorites")) return FavoriteApi.handle(context, request);
             return ApiResponse.error(404, "없는 API입니다: " + p);
         } catch (KakaoTokenVerifier.VerifyException e) {
             return ApiResponse.error(e.status, e.getMessage());

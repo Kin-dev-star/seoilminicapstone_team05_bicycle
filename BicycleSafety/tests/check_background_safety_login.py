@@ -50,7 +50,7 @@ checks = {
     '데이터 모델·저장소 파일': all((data / f).exists() for f in [
         'FavoriteRepository.java', 'RideRecordRepository.java', 'ReportRepository.java', 'AppRepositories.java',
         'LocalFavoriteRepository.java', 'ServerReportRepository.java', 'ApiClient.java', 'SessionStore.java']),
-    '주행 기록 자동 저장': 'AppRepositories.rides(this).add(record, null)' in activity,
+    '주행 기록 자동 저장 (서버 실패 시 이 폰에)': 'AppRepositories.rides(this).add(record, new ResultCallback<RideRecord>()' in activity and 'new LocalRideRecordRepository(app).add(record, null)' in activity,
     '통합 가이드 문서': (base / 'docs/TEAM_INTEGRATION_GUIDE.md').exists(),
 }
 for name, ok in checks.items():

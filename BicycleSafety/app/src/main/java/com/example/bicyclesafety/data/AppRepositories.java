@@ -11,10 +11,13 @@ import android.content.Context;
 public final class AppRepositories {
     private AppRepositories() {}
 
-    /** 백엔드에 해당 API가 준비되면 true 로 바꾸세요 (docs/TEAM_INTEGRATION_GUIDE.md) */
-    public static boolean USE_SERVER_FOR_FAVORITES = false;
-    public static boolean USE_SERVER_FOR_RIDES = false;
-    public static boolean USE_SERVER_FOR_REPORTS = false;
+    /**
+     * 2026-12-12: 서버 API(ReportApi·RideApi·FavoriteApi) 통합 완료 → 세 가지 모두 서버 사용.
+     * 서버 인증된 로그인이 아니면(로그인 전·서버 꺼짐) 지금처럼 이 폰에 저장됩니다. 제보 목록은 로그인 없이도 서버에서 봅니다.
+     */
+    public static boolean USE_SERVER_FOR_FAVORITES = true;
+    public static boolean USE_SERVER_FOR_RIDES = true;
+    public static boolean USE_SERVER_FOR_REPORTS = true;
 
     private static UserSession verifiedSession(Context context) {
         if (!ApiClient.isConfigured()) return null;

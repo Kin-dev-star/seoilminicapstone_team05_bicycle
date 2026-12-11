@@ -1,5 +1,7 @@
 package com.example.bicyclesafety;
 
+import com.example.bicyclesafety.data.LocalRideRecordRepository;
+import com.example.bicyclesafety.data.ResultCallback;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.content.Context;
@@ -1904,7 +1906,15 @@ public class MainActivity extends AppCompatActivity {
             RideRecord record = new RideRecord("", start, end, meters, seconds,
                     rideOriginName, destination, currentRouteMode, arrived, zones);
             try {
-                AppRepositories.rides(this).add(record, null);
+                Context app = getApplicationContext();
+                AppRepositories.rides(this).add(record, new ResultCallback<RideRecord>() {
+                    @Override public void onSuccess(RideRecord result) { }
+                    @Override public void onError(String message) {
+                        // 서버 저장 실패(꺼짐·네트워크) → 기록을 잃지 않게 이 폰에 저장 (2026-12-12)
+                        Log.w(TAG, "주행 기록 서버 저장 실패, 이 폰에 저장: " + message);
+                        new LocalRideRecordRepository(app).add(record, null);
+                    }
+                });
                 saved = true;
             } catch (Exception error) {
                 Log.w(TAG, "주행 기록 저장 실패", error);
